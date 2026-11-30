@@ -95,7 +95,7 @@ const setStatus = (t, c) => { statusEl.textContent = t; statusEl.className = c |
 
 const SHADER = /* wgsl */`
 struct Inst { pos: vec2f, size: vec2f, color: vec4f, params: vec4f };
-struct U { light: vec2f, time: f32, pad: f32, wx: vec4f, act: array<vec4f, 20> };  // wx = rain, snow, fog intensities; act = background actors (x, leg phase, leg swing, run blend); 15 = near-lane Roadster, 16..18 = Falcon Heavy + pad arms, 19 = far-lane Roadster
+struct U { light: vec2f, time: f32, pad: f32, wx: vec4f, act: array<vec4f, 26> };  // wx = rain, snow, fog intensities; act = background actors (x, leg phase, leg swing, run blend); 15 = near-lane Roadster, 16..18 = Falcon Heavy + pad arms, 19 = far-lane Roadster
 @group(0) @binding(0) var<storage, read> insts: array<Inst>;
 @group(0) @binding(1) var<uniform> u: U;
 struct VOut { @builtin(position) p: vec4f, @location(0) c: vec4f, @location(1) uv: vec2f, @location(2) wp: vec2f, @location(3) k: vec4f, @location(4) sz: vec2f };
@@ -372,6 +372,89 @@ fn person(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, shirt: vec3f, pants: 
   c = mix(c, vec3f(0.88, 0.70, 0.58), cov((length(q - vec2f(0.5, -29.0)) - 3.1) * s));
   return c;
 }
+// two-bone leg: both bones have length l, the knee bends toward +x (forward)
+fn kneeOf(h0: vec2f, ft: vec2f, l: f32) -> vec2f {
+  let dv = ft - h0;
+  let d = max(length(dv), 0.001);
+  let hh = sqrt(max(l * l - d * d * 0.25, 0.0));
+  return (h0 + ft) * 0.5 + vec2f(dv.y, -dv.x) / d * hh;
+}
+fn legD(q: vec2f, h0: vec2f, ft: vec2f, l: f32, r: f32) -> f32 {
+  let k = kneeOf(h0, ft, l);
+  return min(sdSeg(q, h0, k, r), sdSeg(q, k, ft, r));
+}
+// cyclist: st = (x, pedal angle, unused, sprint lean 0..1). Wheels spin with the ground distance travelled.
+fn bikerObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, shirt: vec3f, pants: vec3f, helmet: vec3f, bike: vec3f, st: vec4f) -> vec3f {
+  var c = col;
+  let q = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q.x) > 26.0 || q.y > 3.0 || q.y < -42.0) { return c; }
+  let lean = st.w;
+  c = groundShadow(c, q, 0.0, 18.0, s, 0.55);
+  let wa = st.x * dir / (9.0 * s);
+  for (var i = 0; i < 2; i = i + 1) {
+    let wc = vec2f(select(-13.0, 13.0, i == 1), -9.0);
+    let wd = length(q - wc);
+    c = mix(c, vec3f(0.07, 0.07, 0.08), cov((abs(wd - 8.6) - 1.0) * s));
+    c = mix(c, vec3f(0.72, 0.74, 0.78), cov((abs(wd - 7.2) - 0.3) * s) * 0.8);
+    for (var j = 0; j < 3; j = j + 1) {
+      let ang = wa + f32(j) * 1.0472;
+      let dd = vec2f(cos(ang), sin(ang)) * 7.2;
+      c = mix(c, vec3f(0.80, 0.82, 0.86), cov(sdSeg(q, wc - dd, wc + dd, 0.3) * s) * 0.7);
+    }
+  }
+  let bb = vec2f(-1.0, -8.0);
+  let sd0 = vec2f(-5.0, -21.0);
+  let hd = vec2f(9.0, -21.0);
+  let hip = vec2f(-5.5, -22.5);
+  let pc = vec2f(cos(st.y), sin(st.y)) * 4.5;
+  c = mix(c, pants * 0.65, cov(legD(q, hip, bb - pc, 11.0, 1.6) * s));
+  var fd = sdSeg(q, vec2f(-13.0, -9.0), bb, 0.9);
+  fd = min(fd, sdSeg(q, bb, sd0, 0.9));
+  fd = min(fd, sdSeg(q, sd0, hd, 0.9));
+  fd = min(fd, sdSeg(q, bb, hd, 0.9));
+  fd = min(fd, sdSeg(q, vec2f(-13.0, -9.0), sd0, 0.7));
+  fd = min(fd, sdSeg(q, hd, vec2f(13.0, -9.0), 0.8));
+  fd = min(fd, sdSeg(q, hd, hd + vec2f(-1.0, -3.0), 0.8));
+  c = mix(c, bike, cov(fd * s));
+  let dk = vec3f(0.10, 0.10, 0.12);
+  c = mix(c, dk, cov(sdSeg(q, vec2f(-8.0, -22.0), vec2f(-3.0, -22.0), 1.0) * s));
+  c = mix(c, dk, cov(sdSeg(q, hd + vec2f(-1.0, -3.0), hd + vec2f(2.5, -3.0), 0.7) * s));
+  c = mix(c, pants, cov(legD(q, hip, bb + pc, 11.0, 1.7) * s));
+  let sh = vec2f(2.5 + lean * 3.0, -33.0 + lean * 3.5);
+  c = mix(c, shirt, cov(sdSeg(q, hip + vec2f(0.0, -0.5), sh, 3.4) * s));
+  c = mix(c, shirt * 0.85, cov(sdSeg(q, sh, hd + vec2f(2.5, -3.0), 1.3) * s));
+  c = mix(c, vec3f(0.88, 0.70, 0.58), cov((length(q - (sh + vec2f(2.6, -4.2))) - 3.1) * s));
+  c = mix(c, helmet, cov((length(q - (sh + vec2f(1.8, -5.7))) - 3.7) * s));
+  return c;
+}
+// skateboarder: st = (x, push phase, push amount 0..1.5 (0 = standing / gliding), lean 0..1)
+fn skaterObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, shirt: vec3f, pants: vec3f, hair: vec3f, board: vec3f, st: vec4f) -> vec3f {
+  var c = col;
+  let q = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q.x) > 20.0 || q.y > 3.0 || q.y < -40.0) { return c; }
+  let am = clamp(st.z, 0.0, 1.0);
+  let lean = st.w;
+  let sw = sin(st.y) * am;
+  c = groundShadow(c, q, 0.0, 12.0, s, 0.55);
+  let hip = vec2f(0.5 + lean * 1.5, -19.0);
+  let ff = vec2f(4.5, -4.6);
+  let bf = vec2f(mix(-4.5, -5.5 + sw * 4.5, am), mix(-4.6, -1.0 - max(0.0, cos(st.y)) * 3.2, am));
+  let shoe = vec3f(0.92, 0.92, 0.95);
+  c = mix(c, pants * 0.65, cov(legD(q, hip, bf, 9.0, 1.7) * s));
+  c = mix(c, shoe * 0.8, cov(sdBox(q, bf + vec2f(0.8, 0.9), vec2f(3.0, 1.1)) * s));
+  c = mix(c, vec3f(0.85, 0.85, 0.88), cov((length(q - vec2f(-7.0, -1.8)) - 1.9) * s));
+  c = mix(c, vec3f(0.85, 0.85, 0.88), cov((length(q - vec2f(7.0, -1.8)) - 1.9) * s));
+  c = mix(c, board, cov(sdRBox(q, vec2f(0.0, -3.6), vec2f(10.5, 0.8), 0.7) * s));
+  c = mix(c, pants, cov(legD(q, hip, ff, 9.0, 1.8) * s));
+  c = mix(c, shoe, cov(sdBox(q, ff + vec2f(0.8, 0.9), vec2f(3.0, 1.1)) * s));
+  let sh = vec2f(1.5 + lean * 2.5, -29.0 + lean);
+  c = mix(c, shirt * 0.75, cov(sdSeg(q, sh, vec2f(-6.0 - sw * 2.0, -22.0), 1.3) * s));
+  c = mix(c, shirt, cov(sdSeg(q, hip + vec2f(0.0, -0.5), sh, 3.5) * s));
+  c = mix(c, shirt * 0.9, cov(sdSeg(q, sh, vec2f(8.0 + sw * 2.0, -22.5), 1.3) * s));
+  c = mix(c, hair, cov((length(q - (sh + vec2f(0.4, -5.2))) - 3.6) * s));
+  c = mix(c, vec3f(0.88, 0.70, 0.58), cov((length(q - (sh + vec2f(1.4, -4.4))) - 3.0) * s));
+  return c;
+}
 // animals: st = (x, leg phase, swing amount, unused). Running / dashing = faster phase + bigger swing (from JS).
 fn groundShadow(c: vec3f, q: vec2f, cx: f32, hw: f32, s: f32, a: f32) -> vec3f {
   return mix(c, c * 0.55, cov(sdBox(q, vec2f(cx, -0.4), vec2f(hw, 1.2)) * s) * a);
@@ -638,9 +721,26 @@ fn skCol(k: i32) -> vec3f {
   if (k == 8) { return vec3f(0.30, 0.60, 1.00); }
   if (k == 9) { return vec3f(0.20, 0.95, 0.85); }
   if (k == 10) { return vec3f(1.00, 0.30, 0.30); }
+  if (k == 11) { return vec3f(1.00, 0.76, 0.20); }
+  if (k == 12) { return vec3f(0.92, 0.42, 1.00); }
+  if (k == 13) { return vec3f(0.95, 0.97, 1.00); }
+  if (k == 14) { return vec3f(1.00, 0.15, 0.40); }
   return vec3f(1.00, 0.40, 0.65);
 }
-// power-up icons, p in roughly [-1, 1]: 1 wide paddle, 2 slow clock, 3 pierce arrow, 4 shield basin, 5 plus (extra life), 6..10 two..six balls
+// seven-segment digit (bits: 1 top, 2 upper right, 4 lower right, 8 bottom, 16 lower left, 32 upper left, 64 middle), p in digit units
+fn seg7(m: i32, p: vec2f) -> f32 {
+  var d = 1000.0;
+  let r = 0.09;
+  if ((m & 1) != 0) { d = min(d, sdSeg(p, vec2f(-0.3, -0.7), vec2f(0.3, -0.7), r)); }
+  if ((m & 2) != 0) { d = min(d, sdSeg(p, vec2f(0.3, -0.7), vec2f(0.3, 0.0), r)); }
+  if ((m & 4) != 0) { d = min(d, sdSeg(p, vec2f(0.3, 0.0), vec2f(0.3, 0.7), r)); }
+  if ((m & 8) != 0) { d = min(d, sdSeg(p, vec2f(-0.3, 0.7), vec2f(0.3, 0.7), r)); }
+  if ((m & 16) != 0) { d = min(d, sdSeg(p, vec2f(-0.3, 0.0), vec2f(-0.3, 0.7), r)); }
+  if ((m & 32) != 0) { d = min(d, sdSeg(p, vec2f(-0.3, -0.7), vec2f(-0.3, 0.0), r)); }
+  if ((m & 64) != 0) { d = min(d, sdSeg(p, vec2f(-0.3, 0.0), vec2f(0.3, 0.0), r)); }
+  return d;
+}
+// power-up icons, p in roughly [-1, 1]: 1 wide paddle, 2 slow clock, 3 pierce arrow, 4 shield basin, 5 plus (extra life), 6..10 two..six balls, 11..13 ten / twenty / thirty balls (digits)
 fn skSym(k: i32, p: vec2f) -> f32 {
   let r = 0.14;
   if (k == 1) {
@@ -668,6 +768,23 @@ fn skSym(k: i32, p: vec2f) -> f32 {
     d = min(d, sdSeg(p, vec2f(0.55, -0.45), vec2f(0.55, 0.3), r));
     d = min(d, sdSeg(p, vec2f(-0.55, 0.3), vec2f(0.55, 0.3), r));
     return d;
+  }
+  if (k == 14) {
+    // homing: target reticle (ring + centre dot + four ticks)
+    var d = abs(length(p) - 0.5) - 0.09;
+    d = min(d, length(p) - 0.13);
+    d = min(d, sdSeg(p, vec2f(-0.85, 0.0), vec2f(-0.3, 0.0), 0.09));
+    d = min(d, sdSeg(p, vec2f(0.3, 0.0), vec2f(0.85, 0.0), 0.09));
+    d = min(d, sdSeg(p, vec2f(0.0, -0.85), vec2f(0.0, -0.3), 0.09));
+    d = min(d, sdSeg(p, vec2f(0.0, 0.3), vec2f(0.0, 0.85), 0.09));
+    return d;
+  }
+  if (k >= 11) {
+    // 11 / 12 / 13 -> "10" / "20" / "30"
+    var m1 = 6;
+    if (k == 12) { m1 = 91; } else if (k == 13) { m1 = 79; }
+    let q = p / 0.75;
+    return min(seg7(m1, q - vec2f(-0.56, 0.0)), seg7(63, q - vec2f(0.56, 0.0))) * 0.75;
   }
   if (k >= 6) {
     // ball-count icons: k=6..10 -> 2..6 dots
@@ -941,6 +1058,13 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = person(col, p, 503.0, 0.78, 1.0, vec3f(0.90, 0.80, 0.20), vec3f(0.30, 0.30, 0.35), vec3f(0.20, 0.15, 0.10), u.act[7]);
     col = person(col, p, 503.0, 0.60, 1.0, vec3f(0.30, 0.60, 0.85), vec3f(0.50, 0.30, 0.20), vec3f(0.85, 0.70, 0.30), u.act[8]);
     col = person(col, p, 501.0, 0.80, 1.0, vec3f(0.95, 0.50, 0.10), vec3f(0.10, 0.10, 0.12), vec3f(0.10, 0.08, 0.06), u.act[9]);
+    // joggers (act 20, 21), skateboarders (22, 23), cyclists (24, 25)
+    col = person(col, p, 499.0, 0.80, 1.0, vec3f(0.20, 0.75, 0.80), vec3f(0.12, 0.12, 0.16), vec3f(0.10, 0.08, 0.06), u.act[20]);
+    col = person(col, p, 505.0, 0.82, -1.0, vec3f(0.90, 0.25, 0.55), vec3f(0.15, 0.15, 0.20), vec3f(0.60, 0.40, 0.15), u.act[21]);
+    col = skaterObj(col, p, 504.0, 0.80, 1.0, vec3f(0.85, 0.20, 0.20), vec3f(0.18, 0.22, 0.40), vec3f(0.12, 0.09, 0.06), vec3f(0.90, 0.75, 0.15), u.act[22]);
+    col = skaterObj(col, p, 501.0, 0.78, -1.0, vec3f(0.25, 0.55, 0.85), vec3f(0.22, 0.22, 0.25), vec3f(0.50, 0.30, 0.12), vec3f(0.20, 0.65, 0.40), u.act[23]);
+    col = bikerObj(col, p, 506.0, 0.80, 1.0, vec3f(0.95, 0.80, 0.15), vec3f(0.12, 0.14, 0.22), vec3f(0.85, 0.15, 0.15), vec3f(0.15, 0.40, 0.80), u.act[24]);
+    col = bikerObj(col, p, 505.0, 0.78, -1.0, vec3f(0.30, 0.70, 0.35), vec3f(0.20, 0.20, 0.22), vec3f(0.95, 0.95, 0.95), vec3f(0.80, 0.20, 0.20), u.act[25]);
 
     // ---- foreground grass with flowers + dog ----
     if (p.y >= 509.0) {
@@ -1013,37 +1137,1203 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
 }
 `;
 
-async function init() {
-  if (!navigator.gpu) throw new Error('WebGPU is not supported in this browser (use the latest Chrome / Edge / Safari)');
-  const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) throw new Error('No usable GPU adapter found');
-  const device = await adapter.requestDevice();
-  const canvas = document.getElementById('c');
-  const ctx = canvas.getContext('webgpu');
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  ctx.configure({ device, format, alphaMode: 'opaque' });
+// ---- WebGL 2 fallback: GLSL ES 3.00 port of the same shader (generated from the WGSL above, stage by stage identical) ----
+// Same single instanced draw call: every quad is one instance with 12 floats, read through 3 vec4 vertex attributes.
+const GLSL_VS = `#version 300 es
+layout(location = 0) in vec4 aPS;   // pos.xy, size.xy
+layout(location = 1) in vec4 aC;    // colour
+layout(location = 2) in vec4 aK;    // kind, shin, sp, seed
+flat out vec4 vC;
+out vec2 vUv;
+out vec2 vWp;
+flat out vec4 vK;
+flat out vec2 vSz;
+const vec2 Q[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
+void main() {
+  vec2 q = Q[gl_VertexID];
+  vec2 w = aPS.xy + q * aPS.zw;
+  gl_Position = vec4(w.x / ${W / 2}.0 - 1.0, 1.0 - w.y / ${H / 2}.0, 0.0, 1.0);
+  vC = aC;
+  vUv = q;
+  vWp = w;
+  vK = aK;
+  vSz = aPS.zw;
+}
+`;
+const GLSL_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec4 uU[28];   // [0] = (light.xy, time, pad), [1] = wx (rain, snow, fog), [2..27] = act[0..25]
+flat in vec4 vC;
+in vec2 vUv;
+in vec2 vWp;
+flat in vec4 vK;
+flat in vec2 vSz;
+out vec4 fragColor;
+// smoothstep that is well-defined for edge0 > edge1 too (the scene uses reversed edges in places)
+float sstep(float e0, float e1, float x) {
+  float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+vec3 lit(vec3 n, vec2 wp, vec3 base, float shin, float sp, vec2 lp, float lamt) {
+  vec3 L = (vec3(lp, 35.0) - vec3(wp, 0.0));
+  float d = length(L);
+  L = (L / d);
+  float att = (1.0 / ((1.0 + ((d * d) / 2500.0))));
+  vec3 H = normalize((L + vec3(0.0, 0.0, 1.0)));
+  float diff = (((max(dot(n, L), 0.0) * att) * 2.2) * lamt);
+  float spec = ((((pow(max(dot(n, H), 0.0), shin) * att) * 3.0) * sp) * lamt);
+  vec3 K = normalize(vec3((-0.45), (-0.6), 0.65));
+  float kd = (max(dot(n, K), 0.0) * 0.45);
+  float ks = ((pow(max(dot(n, normalize((K + vec3(0.0, 0.0, 1.0)))), 0.0), shin) * 0.25) * sp);
+  return (((base * ((0.22 + kd))) + ((base * vec3(1.0, 0.96, 0.88)) * diff)) + (vec3(1.0, 0.95, 0.85) * ((spec + ks))));
+}
+float hash2(vec2 q) {
+  vec3 p3 = fract((vec3(q.x, q.y, q.x) * 0.1031));
+  p3 = (p3 + dot(p3, (vec3(p3.y, p3.z, p3.x) + 33.33)));
+  return fract((((p3.x + p3.y)) * p3.z));
+}
+float hash1(float x) {
+  float p = fract((x * 0.1031));
+  p = (p * ((p + 33.33)));
+  p = (p * ((p + p)));
+  return fract(p);
+}
+float vnoise(float x) {
+  float i = floor(x);
+  float f = fract(x);
+  float s = ((f * f) * ((3.0 - (2.0 * f))));
+  return mix(hash1(i), hash1((i + 1.0)), s);
+}
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 s = ((f * f) * ((3.0 - (2.0 * f))));
+  float a = hash2(i);
+  float b = hash2((i + vec2(1.0, 0.0)));
+  float c = hash2((i + vec2(0.0, 1.0)));
+  float d = hash2((i + vec2(1.0, 1.0)));
+  return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+float ridge(float x, float seed) {
+  return (((0.55 * vnoise((x + seed))) + (0.30 * vnoise(((x * 2.3) + (seed * 1.7))))) + (0.15 * vnoise(((x * 5.1) + (seed * 2.9)))));
+}
+vec3 mtn(float x, float y, float base, float amp, float freq, float seed, float scroll, float trees) {
+  float xs = ((x * freq) + scroll);
+  float top = (base - (amp * ridge(xs, seed)));
+  if ((trees > 0.0)) {
+    float tx = (xs * 9.0);
+    float tri = (1.0 - abs(((fract(tx) * 2.0) - 1.0)));
+    top = (top - ((trees * tri) * ((0.4 + (0.6 * hash1(floor(tx)))))));
+  }
+  float slope = (ridge((xs + 0.04), seed) - ridge((xs - 0.04), seed));
+  return vec3(sstep(0.0, 0.003, (y - top)), (y - top), slope);
+}
+float fbm(vec2 p) {
+  return (((0.5 * noise2(p)) + (0.25 * noise2(((p * 2.03) + vec2(5.2, 1.3))))) + (0.125 * noise2(((p * 4.1) + vec2(9.1, 3.7)))));
+}
+float sdBox(vec2 p, vec2 c, vec2 h) {
+  vec2 d = (abs((p - c)) - h);
+  return (length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0));
+}
+float sdRBox(vec2 p, vec2 c, vec2 h, float r) {
+  return (sdBox(p, c, (h - vec2(r))) - r);
+}
+float sdSeg(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = (p - a);
+  vec2 ba = (b - a);
+  float k = clamp((dot(pa, ba) / dot(ba, ba)), 0.0, 1.0);
+  return (length((pa - (ba * k))) - r);
+}
+float cov(float d) {
+  return (1.0 - sstep((-0.6), 0.6, d));
+}
+float lane(float t, float speed, float ph, float dir) {
+  float f = (fract((((t * speed) / 960.0) + ph)) * 960.0);
+  return ((dir > 0.0) ? (f - 80.0) : (880.0 - f));
+}
+float smin(float a, float b, float k) {
+  float h = clamp((0.5 + ((0.5 * ((b - a))) / k)), 0.0, 1.0);
+  return (mix(b, a, h) - ((k * h) * ((1.0 - h))));
+}
+vec3 cloudObj(vec3 col, vec2 p, float cx, float cy, float s, float seed, float gl, float op) {
+  vec2 q = (((p - vec2(cx, cy))) / s);
+  if ((((abs(q.x) > 100.0) || (q.y < (-70.0))) || (q.y > 30.0))) {
+    return col;
+  }
+  float d = (length((q - vec2((-42.0), 0.0))) - 20.0);
+  d = smin(d, (length((q - vec2((-18.0), (-16.0)))) - 27.0), 8.0);
+  d = smin(d, ((length((q - vec2(12.0, (-24.0)))) - 32.0) - (4.0 * hash1(seed))), 8.0);
+  d = smin(d, (length((q - vec2(42.0, (-8.0)))) - 23.0), 8.0);
+  d = smin(d, (length((q - vec2(64.0, 4.0))) - 14.0), 6.0);
+  d = smin(d, sdRBox(q, vec2(10.0, 7.0), vec2(64.0, 9.0), 9.0), 10.0);
+  d = (d + (((noise2(((q * 0.09) + vec2((seed * 7.3), seed))) - 0.5)) * 9.0));
+  float a = (((1.0 - sstep((-5.0), 3.0, d))) * op);
+  if ((a <= 0.0)) {
+    return col;
+  }
+  float lit_ = ((sstep(18.0, (-40.0), q.y) * 0.75) + (0.25 * clamp(((-d) / 18.0), 0.0, 1.0)));
+  vec3 hi = mix(vec3(1.0, 1.0, 0.99), vec3(0.70, 0.72, 0.78), (gl * 0.85));
+  vec3 lo = mix(vec3(0.70, 0.76, 0.87), vec3(0.38, 0.41, 0.48), gl);
+  vec3 cc = mix(lo, hi, clamp(lit_, 0.0, 1.0));
+  cc = (cc * ((0.94 + (0.10 * fbm(((q * 0.06) + vec2((seed * 3.1), 0.0)))))));
+  return mix(col, cc, a);
+}
+float cloudX(float t, float speed, float ph) {
+  return (1000.0 - (fract((((t * speed) / 1300.0) + ph)) * 1300.0));
+}
+float pineD(vec2 q) {
+  float d = 1000.0;
+  for (int i = 0; (i < 3); i = (i + 1)) {
+    float fi = float(i);
+    float ya = ((-36.0) + (fi * 8.0));
+    float yb = ((ya + 14.0) + (fi * 2.0));
+    float hw = (6.0 + (fi * 2.5));
+    float tt = clamp((((q.y - ya)) / ((yb - ya))), 0.0, 1.0);
+    float dx = (abs(q.x) - (hw * tt));
+    float dy = max((ya - q.y), (q.y - yb));
+    d = min(d, max((dx * 0.9), dy));
+  }
+  return d;
+}
+vec3 treeRow(vec3 col, vec2 p, float gy, float period, float sc, float scroll, float seed, float prob, float haze) {
+  vec3 c = col;
+  if (((p.y > (gy + 3.0)) || (p.y < (gy - (46.0 * sc))))) {
+    return c;
+  }
+  float xs = (p.x + scroll);
+  float k0 = floor((xs / period));
+  for (int j = (-1); (j <= 1); j = (j + 1)) {
+    float k = (k0 + float(j));
+    if ((hash1(((k * 3.7) + seed)) > prob)) {
+      continue;
+    }
+    float cx = (((((k + 0.2) + (0.6 * hash1((((k * 7.3) + seed) + 11.0))))) * period) - scroll);
+    float s = (sc * ((0.75 + (0.5 * hash1((((k * 5.1) + seed) + 3.0))))));
+    vec2 q = (vec2((p.x - cx), (p.y - gy)) / s);
+    if (((abs(q.x) > 16.0) || (q.y < (-40.0)))) {
+      continue;
+    }
+    bool isPine = (hash1((((k * 9.7) + seed) + 5.0)) > 0.55);
+    c = mix(c, (c * 0.62), (cov((sdBox(q, vec2(3.0, 0.5), vec2(11.0, 1.6)) * s)) * 0.5));
+    c = mix(c, vec3(0.30, 0.20, 0.12), cov((sdBox(q, vec2(0.0, (-5.0)), vec2(1.5, 5.0)) * s)));
+    vec3 foliage = vec3(0.0);
+    float d = 0.0;
+    if (isPine) {
+      d = pineD(q);
+      foliage = mix(vec3(0.07, 0.26, 0.14), vec3(0.14, 0.40, 0.20), clamp(((((-q.y) - 6.0)) / 30.0), 0.0, 1.0));
+    } else {
+      d = min(min((length((q - vec2(0.0, (-20.0)))) - 9.5), (length((q - vec2((-6.5), (-15.5)))) - 7.0)), (length((q - vec2(6.5, (-16.0)))) - 7.5));
+      float hue = hash1(((k * 2.3) + seed));
+      foliage = mix(vec3(0.14, 0.36, 0.12), vec3(0.30, 0.52, 0.16), hue);
+      foliage = (foliage * ((0.75 + (0.4 * clamp(((((-q.y) - 8.0)) / 20.0), 0.0, 1.0)))));
+    }
+    foliage = mix(foliage, vec3(0.62, 0.74, 0.84), haze);
+    c = mix(c, foliage, cov((d * s)));
+  }
+  return c;
+}
+vec3 carObj(vec3 col, vec2 p, float cx, float gy, float s, float dir, vec3 bc, float van) {
+  vec3 c = col;
+  vec2 q = (vec2((((p.x - cx)) * dir), (p.y - gy)) / s);
+  if ((((abs(q.x) > 50.0) || (q.y > 4.0)) || (q.y < (-32.0)))) {
+    return c;
+  }
+  c = mix(c, (c * 0.5), (cov((sdBox(q, vec2(0.0, (-0.4)), vec2(31.0, 1.3)) * s)) * 0.7));
+  if ((van > 0.5)) {
+    float dCargo = sdRBox(q, vec2((-6.0), (-15.0)), vec2(24.0, 10.5), 2.0);
+    float dCab = sdRBox(q, vec2(22.0, (-11.0)), vec2(8.0, 7.0), 2.5);
+    c = mix(c, (vec3(0.93, 0.93, 0.91) * ((0.80 + (0.25 * clamp(((((-q.y) - 4.0)) / 18.0), 0.0, 1.0))))), cov((dCargo * s)));
+    c = mix(c, (bc * ((0.75 + (0.30 * clamp(((((-q.y) - 4.0)) / 12.0), 0.0, 1.0))))), cov((dCab * s)));
+    c = mix(c, bc, (cov((sdBox(q, vec2((-6.0), (-9.0)), vec2(24.0, 1.4)) * s)) * ((1.0 - sstep((-0.5), 0.5, dCargo)))));
+    c = mix(c, vec3(0.55, 0.75, 0.90), cov((sdRBox(q, vec2(24.5, (-13.5)), vec2(4.2, 4.2), 1.2) * s)));
+  } else {
+    float dB = sdRBox(q, vec2(0.0, (-8.5)), vec2(29.0, 6.5), 3.0);
+    float dC = sdRBox(q, vec2((-2.0), (-18.0)), vec2(15.0, 6.0), 3.5);
+    float shade = (0.75 + (0.30 * clamp(((((-q.y) - 2.0)) / 20.0), 0.0, 1.0)));
+    c = mix(c, (bc * shade), max(cov((dB * s)), cov((dC * s))));
+    c = mix(c, (vec3(0.55, 0.76, 0.90) * ((0.80 + (0.20 * clamp(((((-q.y) - 14.0)) / 8.0), 0.0, 1.0))))), cov((sdRBox(q, vec2((-2.0), (-18.4)), vec2(12.5, 3.6), 1.6) * s)));
+  }
+  for (int i = 0; (i < 2); i = (i + 1)) {
+    float wx = ((i == 1) ? 18.0 : (-18.0));
+    float wd = length((q - vec2(wx, (-5.0))));
+    c = mix(c, vec3(0.04, 0.04, 0.05), cov((((wd - 5.4)) * s)));
+    c = mix(c, vec3(0.65, 0.66, 0.68), cov((((wd - 2.3)) * s)));
+  }
+  c = mix(c, vec3(1.0, 0.95, 0.70), cov((((length((q - vec2((28.8 + van), (-9.0)))) - 1.7)) * s)));
+  c = mix(c, vec3(0.85, 0.10, 0.10), cov((((length((q - vec2(((-28.5) - van), (-10.0)))) - 1.5)) * s)));
+  return c;
+}
+vec3 roadsterObj(vec3 col, vec2 p, float cx, float gy, float s, float dir, float lift, float tilt, float fl) {
+  vec3 c = col;
+  if ((((abs((p.x - cx)) > 76.0) || (p.y > (gy + 6.0))) || (p.y < (gy - 120.0)))) {
+    return c;
+  }
+  vec2 qs = (vec2((((p.x - cx)) * dir), (p.y - gy)) / s);
+  c = mix(c, (c * 0.5), ((cov((sdBox(qs, vec2(0.0, (-0.4)), vec2(31.0, 1.3)) * s)) * 0.7) * ((1.0 - clamp((lift / 60.0), 0.0, 0.8)))));
+  c = (c + ((((vec3(1.0, 1.0, 1.0) * exp((-length(vec2((qs.x * 0.05), (qs.y * 0.30)))))) * 0.40) * sstep(0.5, 9.0, lift)) * ((1.0 - clamp((lift / 70.0), 0.0, 0.8)))));
+  vec2 q = (vec2((((p.x - cx)) * dir), ((p.y - gy) + lift)) / s);
+  float ca = cos(tilt);
+  float sa = sin(tilt);
+  vec2 r0 = (q - vec2(0.0, (-6.0)));
+  q = (vec2(((ca * r0.x) - (sa * r0.y)), ((sa * r0.x) + (ca * r0.y))) + vec2(0.0, (-6.0)));
+  if ((fl > 0.02)) {
+    float fk = (fl * ((0.85 + (0.25 * sin((uU[0].z * 60.0))))));
+    float fx = (-33.0);
+    c = (c + (((vec3(1.0, 1.0, 1.0) * exp(((-length((q - vec2((fx - 6.0), (-7.5))))) * 0.14))) * 0.40) * fl));
+    c = mix(c, vec3(0.88, 0.93, 1.0), (cov((sdSeg(q, vec2(fx, (-7.5)), vec2((fx - (17.0 * fk)), (-7.5)), ((1.9 * fk) + 0.3)) * s)) * 0.92));
+    c = mix(c, vec3(1.0), cov((sdSeg(q, vec2(fx, (-7.5)), vec2((fx - (8.0 * fk)), (-7.5)), ((0.9 * fk) + 0.1)) * s)));
+  }
+  float jt = sstep(0.5, 9.0, lift);
+  if ((jt > 0.01)) {
+    float jl = ((min(36.0, ((lift * 0.95) + 3.0)) * jt) * ((0.85 + (0.25 * sin((uU[0].z * 63.0))))));
+    for (int ji = 0; (ji < 2); ji = (ji + 1)) {
+      float jx = ((ji == 1) ? 9.0 : (-9.0));
+      vec2 jtop = vec2(jx, (-3.0));
+      c = (c + (((vec3(1.0, 1.0, 1.0) * exp(((-length((q - vec2(jx, (3.0 + (jl * 0.35)))))) * 0.10))) * 0.50) * jt));
+      c = mix(c, vec3(0.88, 0.93, 1.0), (cov((sdSeg(q, jtop, vec2(jx, ((-3.0) + jl)), 3.8) * s)) * 0.92));
+      c = mix(c, vec3(1.0), cov((sdSeg(q, jtop, vec2(jx, ((-3.0) + (jl * 0.6))), 1.9) * s)));
+    }
+  }
+  float dB = sdRBox(q, vec2(0.0, (-8.0)), vec2(31.0, 5.0), 3.5);
+  float dC = sdRBox(q, vec2((-4.0), (-14.5)), vec2(11.5, 3.6), 3.2);
+  vec3 red = vec3(0.84, 0.05, 0.09);
+  float shade = (0.70 + (0.45 * clamp(((((-q.y) - 3.0)) / 14.0), 0.0, 1.0)));
+  c = mix(c, (red * shade), max(cov((dB * s)), cov((dC * s))));
+  c = mix(c, vec3(1.0, 0.66, 0.62), ((cov((sdSeg(q, vec2((-22.0), (-11.5)), vec2(24.0, (-11.0)), 0.45) * s)) * cov((dB * s))) * 0.45));
+  c = mix(c, (vec3(0.10, 0.14, 0.20) * ((0.85 + (0.35 * clamp(((((-q.y) - 12.0)) / 5.0), 0.0, 1.0))))), cov((sdRBox(q, vec2((-4.0), (-14.7)), vec2(9.0, 2.6), 1.8) * s)));
+  c = mix(c, vec3(0.92, 0.97, 1.0), cov((sdRBox(q, vec2(28.0, (-9.6)), vec2(3.0, 0.9), 0.5) * s)));
+  c = mix(c, vec3(1.0, 0.18, 0.14), cov((sdBox(q, vec2((-29.5), (-9.2)), vec2(1.5, 1.3)) * s)));
+  for (int i = 0; (i < 2); i = (i + 1)) {
+    float wx = ((i == 1) ? 20.0 : (-20.0));
+    float wd = length((q - vec2(wx, (-5.0))));
+    c = mix(c, vec3(0.04, 0.04, 0.05), cov((((wd - 5.4)) * s)));
+    c = mix(c, vec3(0.78, 0.79, 0.82), cov((((wd - 3.0)) * s)));
+    c = mix(c, vec3(0.30, 0.31, 0.34), cov((((wd - 1.1)) * s)));
+  }
+  return c;
+}
+vec3 person(vec3 col, vec2 p, float gy, float s, float dir, vec3 shirt, vec3 pants, vec3 hair, vec4 st) {
+  vec3 c = col;
+  vec2 q0 = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q0.x) > 14.0) || (q0.y > 3.0)) || (q0.y < (-40.0)))) {
+    return c;
+  }
+  float run = st.w;
+  float sw = (sin(st.y) * st.z);
+  c = mix(c, (c * 0.55), (cov((sdBox(q0, vec2(0.0, (-0.3)), vec2(6.0, 1.0)) * s)) * 0.6));
+  float bob = ((abs(cos(st.y)) * run) * 1.8);
+  vec2 q = vec2((q0.x + ((run * 0.10) * ((q0.y + bob)))), (q0.y + bob));
+  c = mix(c, (pants * 0.7), cov((sdSeg(q, vec2(0.0, (-15.0)), vec2(((-sw) * 5.0), (-1.5)), 1.9) * s)));
+  float ay = ((-16.0) - (run * 3.0));
+  c = mix(c, (shirt * 0.75), cov((sdSeg(q, vec2(0.0, (-24.0)), vec2((sw * 4.5), ay), 1.4) * s)));
+  c = mix(c, pants, cov((sdSeg(q, vec2(0.0, (-15.0)), vec2((sw * 5.0), (-1.5)), 2.0) * s)));
+  c = mix(c, shirt, cov((sdSeg(q, vec2(0.0, (-24.0)), vec2(0.0, (-15.5)), 3.6) * s)));
+  c = mix(c, (shirt * 0.9), cov((sdSeg(q, vec2(0.0, (-24.0)), vec2(((-sw) * 4.5), ay), 1.4) * s)));
+  c = mix(c, hair, cov((((length((q - vec2((-0.4), (-30.0)))) - 3.6)) * s)));
+  c = mix(c, vec3(0.88, 0.70, 0.58), cov((((length((q - vec2(0.5, (-29.0)))) - 3.1)) * s)));
+  return c;
+}
+vec3 groundShadow(vec3 c, vec2 q, float cx, float hw, float s, float a) {
+  return mix(c, (c * 0.55), (cov((sdBox(q, vec2(cx, (-0.4)), vec2(hw, 1.2)) * s)) * a));
+}
+vec2 kneeOf(vec2 h0, vec2 ft, float l) {
+  vec2 dv = (ft - h0);
+  float d = max(length(dv), 0.001);
+  float hh = sqrt(max(((l * l) - ((d * d) * 0.25)), 0.0));
+  return ((((h0 + ft)) * 0.5) + ((vec2(dv.y, (-dv.x)) / d) * hh));
+}
+float legD(vec2 q, vec2 h0, vec2 ft, float l, float r) {
+  vec2 k = kneeOf(h0, ft, l);
+  return min(sdSeg(q, h0, k, r), sdSeg(q, k, ft, r));
+}
+vec3 bikerObj(vec3 col, vec2 p, float gy, float s, float dir, vec3 shirt, vec3 pants, vec3 helmet, vec3 bike, vec4 st) {
+  vec3 c = col;
+  vec2 q = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q.x) > 26.0) || (q.y > 3.0)) || (q.y < (-42.0)))) {
+    return c;
+  }
+  float lean = st.w;
+  c = groundShadow(c, q, 0.0, 18.0, s, 0.55);
+  float wa = (((st.x * dir)) / ((9.0 * s)));
+  for (int i = 0; (i < 2); i = (i + 1)) {
+    vec2 wc = vec2(((i == 1) ? 13.0 : (-13.0)), (-9.0));
+    float wd = length((q - wc));
+    c = mix(c, vec3(0.07, 0.07, 0.08), cov((((abs((wd - 8.6)) - 1.0)) * s)));
+    c = mix(c, vec3(0.72, 0.74, 0.78), (cov((((abs((wd - 7.2)) - 0.3)) * s)) * 0.8));
+    for (int j = 0; (j < 3); j = (j + 1)) {
+      float ang = (wa + (float(j) * 1.0472));
+      vec2 dd = (vec2(cos(ang), sin(ang)) * 7.2);
+      c = mix(c, vec3(0.80, 0.82, 0.86), (cov((sdSeg(q, (wc - dd), (wc + dd), 0.3) * s)) * 0.7));
+    }
+  }
+  vec2 bb = vec2((-1.0), (-8.0));
+  vec2 sd0 = vec2((-5.0), (-21.0));
+  vec2 hd = vec2(9.0, (-21.0));
+  vec2 hip = vec2((-5.5), (-22.5));
+  vec2 pc = (vec2(cos(st.y), sin(st.y)) * 4.5);
+  c = mix(c, (pants * 0.65), cov((legD(q, hip, (bb - pc), 11.0, 1.6) * s)));
+  float fd = sdSeg(q, vec2((-13.0), (-9.0)), bb, 0.9);
+  fd = min(fd, sdSeg(q, bb, sd0, 0.9));
+  fd = min(fd, sdSeg(q, sd0, hd, 0.9));
+  fd = min(fd, sdSeg(q, bb, hd, 0.9));
+  fd = min(fd, sdSeg(q, vec2((-13.0), (-9.0)), sd0, 0.7));
+  fd = min(fd, sdSeg(q, hd, vec2(13.0, (-9.0)), 0.8));
+  fd = min(fd, sdSeg(q, hd, (hd + vec2((-1.0), (-3.0))), 0.8));
+  c = mix(c, bike, cov((fd * s)));
+  vec3 dk = vec3(0.10, 0.10, 0.12);
+  c = mix(c, dk, cov((sdSeg(q, vec2((-8.0), (-22.0)), vec2((-3.0), (-22.0)), 1.0) * s)));
+  c = mix(c, dk, cov((sdSeg(q, (hd + vec2((-1.0), (-3.0))), (hd + vec2(2.5, (-3.0))), 0.7) * s)));
+  c = mix(c, pants, cov((legD(q, hip, (bb + pc), 11.0, 1.7) * s)));
+  vec2 sh = vec2((2.5 + (lean * 3.0)), ((-33.0) + (lean * 3.5)));
+  c = mix(c, shirt, cov((sdSeg(q, (hip + vec2(0.0, (-0.5))), sh, 3.4) * s)));
+  c = mix(c, (shirt * 0.85), cov((sdSeg(q, sh, (hd + vec2(2.5, (-3.0))), 1.3) * s)));
+  c = mix(c, vec3(0.88, 0.70, 0.58), cov((((length((q - ((sh + vec2(2.6, (-4.2)))))) - 3.1)) * s)));
+  c = mix(c, helmet, cov((((length((q - ((sh + vec2(1.8, (-5.7)))))) - 3.7)) * s)));
+  return c;
+}
+vec3 skaterObj(vec3 col, vec2 p, float gy, float s, float dir, vec3 shirt, vec3 pants, vec3 hair, vec3 board, vec4 st) {
+  vec3 c = col;
+  vec2 q = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q.x) > 20.0) || (q.y > 3.0)) || (q.y < (-40.0)))) {
+    return c;
+  }
+  float am = clamp(st.z, 0.0, 1.0);
+  float lean = st.w;
+  float sw = (sin(st.y) * am);
+  c = groundShadow(c, q, 0.0, 12.0, s, 0.55);
+  vec2 hip = vec2((0.5 + (lean * 1.5)), (-19.0));
+  vec2 ff = vec2(4.5, (-4.6));
+  vec2 bf = vec2(mix((-4.5), (((-5.5) + (sw * 4.5))), am), mix((-4.6), (((-1.0) - (max(0.0, cos(st.y)) * 3.2))), am));
+  vec3 shoe = vec3(0.92, 0.92, 0.95);
+  c = mix(c, (pants * 0.65), cov((legD(q, hip, bf, 9.0, 1.7) * s)));
+  c = mix(c, (shoe * 0.8), cov((sdBox(q, (bf + vec2(0.8, 0.9)), vec2(3.0, 1.1)) * s)));
+  c = mix(c, vec3(0.85, 0.85, 0.88), cov((((length((q - vec2((-7.0), (-1.8)))) - 1.9)) * s)));
+  c = mix(c, vec3(0.85, 0.85, 0.88), cov((((length((q - vec2(7.0, (-1.8)))) - 1.9)) * s)));
+  c = mix(c, board, cov((sdRBox(q, vec2(0.0, (-3.6)), vec2(10.5, 0.8), 0.7) * s)));
+  c = mix(c, pants, cov((legD(q, hip, ff, 9.0, 1.8) * s)));
+  c = mix(c, shoe, cov((sdBox(q, (ff + vec2(0.8, 0.9)), vec2(3.0, 1.1)) * s)));
+  vec2 sh = vec2((1.5 + (lean * 2.5)), ((-29.0) + lean));
+  c = mix(c, (shirt * 0.75), cov((sdSeg(q, sh, vec2(((-6.0) - (sw * 2.0)), (-22.0)), 1.3) * s)));
+  c = mix(c, shirt, cov((sdSeg(q, (hip + vec2(0.0, (-0.5))), sh, 3.5) * s)));
+  c = mix(c, (shirt * 0.9), cov((sdSeg(q, sh, vec2((8.0 + (sw * 2.0)), (-22.5)), 1.3) * s)));
+  c = mix(c, hair, cov((((length((q - ((sh + vec2(0.4, (-5.2)))))) - 3.6)) * s)));
+  c = mix(c, vec3(0.88, 0.70, 0.58), cov((((length((q - ((sh + vec2(1.4, (-4.4)))))) - 3.0)) * s)));
+  return c;
+}
+vec3 cowObj(vec3 col, vec2 p, float gy, float s, float dir, float brown, vec4 st) {
+  vec3 c = col;
+  vec2 q0 = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q0.x) > 30.0) || (q0.y > 3.0)) || (q0.y < (-26.0)))) {
+    return c;
+  }
+  float sw = (sin(st.y) * st.z);
+  vec3 coat = mix(vec3(0.93, 0.93, 0.91), vec3(0.42, 0.26, 0.15), brown);
+  c = groundShadow(c, q0, 2.0, 17.0, s, 0.6);
+  vec2 q = q0;
+  for (int i = 0; (i < 4); i = (i + 1)) {
+    float lx = ((i >= 2) ? (6.0 + (float((i - 2)) * 5.0)) : ((-10.0) + (float(i) * 5.0)));
+    float sg = ((((i % 2)) == 1) ? (-1.0) : 1.0);
+    c = mix(c, (coat * 0.7), cov((sdSeg(q, vec2(lx, (-9.0)), vec2((lx + ((sw * sg) * 2.5)), (-0.5)), 1.5) * s)));
+  }
+  float dB = sdRBox(q, vec2(0.0, (-14.0)), vec2(14.0, 7.0), 3.5);
+  vec3 bcol = (coat * ((0.80 + (0.25 * clamp(((((-q.y) - 7.0)) / 14.0), 0.0, 1.0)))));
+  float spot = (max(cov((((length((q - vec2((-5.0), (-15.5)))) - 4.5)) * s)), cov((((length((q - vec2(6.0, (-11.5)))) - 3.4)) * s))) * ((1.0 - brown)));
+  bcol = mix(bcol, vec3(0.10, 0.09, 0.09), spot);
+  c = mix(c, bcol, cov((dB * s)));
+  c = mix(c, (coat * 0.9), cov((sdRBox(q, vec2(16.0, (-16.5)), vec2(5.5, 4.5), 2.0) * s)));
+  c = mix(c, vec3(0.88, 0.66, 0.62), cov((sdRBox(q, vec2(20.0, (-14.8)), vec2(2.2, 2.6), 1.0) * s)));
+  c = mix(c, vec3(0.08, 0.08, 0.08), cov((((length((q - vec2(17.5, (-17.8)))) - 0.7)) * s)));
+  c = mix(c, (coat * 0.6), cov((sdSeg(q, vec2((-14.0), (-19.0)), vec2((-16.0), (-11.0)), 0.7) * s)));
+  return c;
+}
+vec3 sheepObj(vec3 col, vec2 p, float gy, float s, float dir, vec4 st) {
+  vec3 c = col;
+  vec2 q0 = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q0.x) > 22.0) || (q0.y > 3.0)) || (q0.y < (-24.0)))) {
+    return c;
+  }
+  float sw = (sin(st.y) * st.z);
+  c = groundShadow(c, q0, 0.0, 11.0, s, 0.6);
+  vec2 q = q0;
+  for (int i = 0; (i < 4); i = (i + 1)) {
+    float lx = ((-6.0) + (float(i) * 4.0));
+    float sg = ((((i % 2)) == 1) ? (-1.0) : 1.0);
+    c = mix(c, vec3(0.16, 0.14, 0.13), cov((sdSeg(q, vec2(lx, (-7.0)), vec2((lx + ((sw * sg) * 1.8)), (-0.5)), 0.9) * s)));
+  }
+  float dW = min(min((length((q - vec2((-6.0), (-12.0)))) - 6.5), (length((q - vec2(0.0, (-14.5)))) - 7.5)), min((length((q - vec2(6.0, (-12.0)))) - 6.5), (length((q - vec2(0.0, (-9.0)))) - 6.0)));
+  vec3 wool = (vec3(0.94, 0.93, 0.90) * ((0.74 + (0.30 * clamp(((((-q.y) - 4.0)) / 15.0), 0.0, 1.0)))));
+  c = mix(c, wool, cov((dW * s)));
+  c = mix(c, vec3(0.20, 0.17, 0.15), cov((((length((q - vec2(12.0, (-12.0)))) - 3.3)) * s)));
+  c = mix(c, vec3(0.20, 0.17, 0.15), cov((sdSeg(q, vec2(10.5, (-14.5)), vec2(8.5, (-11.5)), 1.0) * s)));
+  return c;
+}
+vec3 dogObj(vec3 col, vec2 p, float gy, float s, float dir, vec4 st, float t) {
+  vec3 c = col;
+  vec2 q0 = (vec2((((p.x - st.x)) * dir), (p.y - gy)) / s);
+  if ((((abs(q0.x) > 22.0) || (q0.y > 3.0)) || (q0.y < (-20.0)))) {
+    return c;
+  }
+  float sw = (sin(st.y) * st.z);
+  vec3 fur = vec3(0.66, 0.42, 0.18);
+  c = groundShadow(c, q0, 0.0, 10.0, s, 0.6);
+  vec2 q = q0;
+  for (int i = 0; (i < 4); i = (i + 1)) {
+    float lx = ((i >= 2) ? (5.0 + (float((i - 2)) * 3.0)) : ((-6.0) + (float(i) * 3.0)));
+    float sg = ((((i % 2)) == 1) ? (-1.0) : 1.0);
+    c = mix(c, (fur * 0.75), cov((sdSeg(q, vec2(lx, (-6.0)), vec2((lx + ((sw * sg) * 3.0)), (-0.5)), 0.95) * s)));
+  }
+  c = mix(c, (fur * ((0.85 + (0.25 * clamp(((((-q.y) - 5.0)) / 8.0), 0.0, 1.0))))), cov((sdRBox(q, vec2(0.0, (-8.5)), vec2(8.5, 3.4), 2.0) * s)));
+  c = mix(c, fur, cov((((length((q - vec2(10.0, (-11.5)))) - 3.2)) * s)));
+  c = mix(c, (fur * 0.85), cov((sdRBox(q, vec2(13.6, (-10.6)), vec2(2.2, 1.5), 0.8) * s)));
+  c = mix(c, vec3(0.06, 0.05, 0.05), cov((((length((q - vec2(15.6, (-11.0)))) - 0.7)) * s)));
+  c = mix(c, (fur * 0.55), cov((sdSeg(q, vec2(9.0, (-14.3)), vec2(7.8, (-11.0)), 1.3) * s)));
+  c = mix(c, fur, cov((sdSeg(q, vec2((-8.5), (-10.5)), vec2((-12.0), ((-14.5) + (sin((t * 9.0)) * 1.2))), 0.8) * s)));
+  return c;
+}
+vec3 birdObj(vec3 col, vec2 p, float bx, float by, float s, float dir, float ph, float t) {
+  vec3 c = col;
+  vec2 q = (vec2((((p.x - bx)) * dir), (p.y - by)) / s);
+  if (((abs(q.x) > 12.0) || (abs(q.y) > 10.0))) {
+    return c;
+  }
+  float ang = (0.85 * sin(((t * 8.0) + ph)));
+  float d = (length(q) - 1.8);
+  for (int i = 0; (i < 2); i = (i + 1)) {
+    float sg = ((i == 1) ? 1.0 : (-1.0));
+    vec2 tip = vec2(((sg * 9.0) * cos(ang)), ((-9.0) * sin(ang)));
+    vec2 el = vec2(((sg * 4.6) * cos((ang * 0.6))), (((-4.6) * sin((ang * 0.6))) - 1.3));
+    d = min(d, sdSeg(q, vec2(0.0, 0.0), el, 1.1));
+    d = min(d, sdSeg(q, el, tip, 0.8));
+  }
+  d = min(d, sdSeg(q, vec2(0.0, 0.0), vec2((-3.5), 0.8), 0.9));
+  d = min(d, sdSeg(q, vec2(1.5, 0.0), vec2(3.2, 0.3), 0.6));
+  c = mix(c, vec3(0.10, 0.10, 0.12), cov((d * s)));
+  return c;
+}
+float colD(vec2 q, float cx, float hw, float top, float ch) {
+  float v = (-q.y);
+  float tt = clamp((((v - top)) / ch), 0.0, 1.0);
+  float w = (hw * sqrt(max((1.0 - pow(tt, 2.4)), 0.0)));
+  return max((abs((q.x - cx)) - w), max((-v), ((v - top) - ch)));
+}
+vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b) {
+  float s = b.x;
+  if ((b.y < 0.01)) {
+    return col;
+  }
+  vec2 rel = (p - a.xy);
+  if ((length(rel) > ((190.0 * s) + 14.0))) {
+    return col;
+  }
+  float ca = cos(a.z);
+  float sa = sin(a.z);
+  vec2 q = (vec2(((rel.x * ca) + (rel.y * sa)), (((-rel.x) * sa) + (rel.y * ca))) / s);
+  float tm = uU[0].z;
+  float fl = a.w;
+  float lg = b.w;
+  float hw = 5.5;
+  vec3 c = col;
+  if ((fl > 0.02)) {
+    float gm = (1.0 - sstep((${PAD_Y}.0 + 5.0), (${PAD_Y}.0 + 10.0), p.y));
+    for (int i = 0; (i < 3); i = (i + 1)) {
+      float cx = (((float(i) - 1.0)) * 11.5);
+      float fk = (fl * ((0.88 + (0.2 * sin(((tm * 55.0) + (float(i) * 2.1)))))));
+      float L = (8.0 + (62.0 * fk));
+      vec2 top = vec2(cx, (-2.0));
+      c = (c + ((((vec3(1.0, 0.55, 0.22) * exp(((-length((q - vec2(cx, (10.0 + (L * 0.3)))))) * 0.07))) * 0.30) * fl) * gm));
+      c = mix(c, vec3(1.0, 0.50, 0.14), ((cov((sdSeg(q, top, vec2(cx, L), 3.2) * s)) * 0.9) * gm));
+      c = mix(c, vec3(1.0, 0.82, 0.42), (cov((sdSeg(q, top, vec2(cx, (L * 0.62)), 2.1) * s)) * gm));
+      c = mix(c, vec3(1.0, 0.97, 0.88), (cov((sdSeg(q, top, vec2(cx, (L * 0.32)), 1.0) * s)) * gm));
+    }
+  }
+  if ((lg > 0.02)) {
+    for (int i = 0; (i < 2); i = (i + 1)) {
+      float sg = ((i == 1) ? 1.0 : (-1.0));
+      float cx = (sg * 11.5);
+      vec2 foot = vec2((cx + (sg * ((hw + (15.0 * lg))))), (-0.5));
+      vec3 lc = vec3(0.17, 0.18, 0.20);
+      c = mix(c, lc, cov((sdSeg(q, vec2((cx + (sg * hw)), (-24.0)), foot, 0.9) * s)));
+      c = mix(c, lc, cov((sdSeg(q, vec2((cx + ((sg * hw) * 0.6)), (-10.0)), foot, 0.7) * s)));
+      c = mix(c, lc, cov((sdBox(q, (foot + vec2(0.0, 0.0)), vec2(1.8, 0.6)) * s)));
+    }
+  }
+  for (int i = 0; (i < 3); i = (i + 1)) {
+    float cx = (((float(i) - 1.0)) * 11.5);
+    bool isC = (i == 1);
+    float top = (isC ? 134.0 : 98.0);
+    float ch = (isC ? 30.0 : 20.0);
+    float d = colD(q, cx, hw, top, ch);
+    float v = (-q.y);
+    float ux = (((q.x - cx)) / hw);
+    vec3 bc = vec3(0.95, 0.95, 0.94);
+    if ((v < 6.0)) {
+      bc = vec3(0.10, 0.10, 0.11);
+    }
+    if (((isC && (v > 100.0)) && (v < 110.0))) {
+      bc = vec3(0.10, 0.10, 0.11);
+    }
+    if ((((!isC) && (v > 84.0)) && (v < 90.0))) {
+      bc = vec3(0.13, 0.13, 0.15);
+    }
+    bc = (bc * ((0.52 + (0.48 * sstep((-1.0), 0.75, ux)))));
+    bc = mix(bc, (bc * 0.72), (clamp((1.0 - (v / 40.0)), 0.0, 1.0) * 0.25));
+    bc = (bc * ((1.0 - (0.35 * sstep(0.78, 1.0, abs(ux))))));
+    c = mix(c, bc, cov((d * s)));
+    c = mix(c, vec3(0.30, 0.30, 0.33), (cov((sdBox(q, vec2(cx, (-2.2)), vec2(3.0, 2.2)) * s)) * 0.8));
+    if (((!isC) && (lg > 0.02))) {
+      float sg = ((i == 2) ? 1.0 : (-1.0));
+      c = mix(c, vec3(0.20, 0.20, 0.22), cov((sdBox(q, vec2((cx + (sg * ((hw + 2.0)))), (-94.0)), vec2(((2.2 * lg) + 0.1), ((2.0 * lg) + 0.1))) * s)));
+    }
+  }
+  return mix(col, c, b.y);
+}
+vec3 padBack(vec3 col, vec2 p, float px, float py) {
+  if (((((p.x > (px + 48.0)) || (p.x < (px - 80.0))) || (p.y < (py - 208.0))) || (p.y > (py + 16.0)))) {
+    return col;
+  }
+  vec3 c = col;
+  vec2 q = vec2((p.x - px), (p.y - py));
+  float tm = uU[0].z;
+  c = mix(c, (c * 0.6), (cov(sdBox(q, vec2((-8.0), 14.0), vec2(44.0, 2.0))) * 0.5));
+  vec2 tq = vec2((q.x + 52.0), q.y);
+  float tb = sdBox(tq, vec2(0.0, (-90.0)), vec2(5.5, 100.0));
+  if ((tb < 1.0)) {
+    float m = (fract((tq.y / 15.0)) * 15.0);
+    float d = min(sdSeg(vec2(tq.x, m), vec2((-4.5), 0.0), vec2(4.5, 15.0), 0.5), sdSeg(vec2(tq.x, m), vec2(4.5, 0.0), vec2((-4.5), 15.0), 0.5));
+    d = min(d, (abs((abs(tq.x) - 4.6)) - 0.8));
+    d = min(d, (min(m, (15.0 - m)) - 0.5));
+    d = max(d, tb);
+    c = mix(c, (vec3(0.46, 0.49, 0.54) * ((0.75 + (0.35 * sstep((-4.0), 4.0, tq.x))))), cov(d));
+  }
+  c = mix(c, vec3(0.40, 0.42, 0.45), cov(sdSeg(q, vec2((-52.0), (-190.0)), vec2((-52.0), (-203.0)), 0.5)));
+  float blink = step(0.5, fract((tm * 0.8)));
+  c = (c + (((vec3(1.0, 0.15, 0.1) * exp(((-length((q - vec2((-52.0), (-193.0))))) * 0.35))) * ((0.15 + (0.85 * blink)))) * 0.8));
+  c = mix(c, vec3(1.0, 0.25, 0.2), (cov((length((q - vec2((-52.0), (-193.0)))) - 1.6)) * ((0.4 + (0.6 * blink)))));
+  c = mix(c, vec3(0.40, 0.40, 0.39), cov(sdBox(q, vec2((-52.0), 8.0), vec2(10.0, 3.0))));
+  c = mix(c, vec3(0.38, 0.38, 0.38), cov(sdBox(q, vec2(0.0, 10.0), vec2(24.0, 3.2))));
+  c = mix(c, (vec3(0.64, 0.64, 0.61) * ((0.82 + (0.25 * sstep(7.0, 0.0, q.y))))), cov(sdBox(q, vec2(0.0, 3.5), vec2(32.0, 3.5))));
+  c = mix(c, vec3(0.12, 0.12, 0.13), cov(sdBox(q, vec2(0.0, 4.2), vec2(9.0, 1.4))));
+  return c;
+}
+vec3 padFront(vec3 col, vec2 p, float px, float py, float arm) {
+  if (((((p.x > (px + 4.0)) || (p.x < (px - 62.0))) || (p.y < (py - 106.0))) || (p.y > (py - 74.0)))) {
+    return col;
+  }
+  vec3 c = col;
+  vec2 q = vec2((p.x - px), (p.y - py));
+  float x0 = (-47.0);
+  float x1 = mix((-37.0), (-16.5), arm);
+  for (int i = 0; (i < 2); i = (i + 1)) {
+    float ay = ((i == 1) ? (-84.0) : (-96.0));
+    vec3 ac = (vec3(0.88, 0.52, 0.16) * ((0.80 + (0.30 * sstep((-2.0), 2.0, (ay - q.y))))));
+    c = mix(c, ac, cov(sdBox(q, vec2((((x0 + x1)) * 0.5), ay), vec2((((x1 - x0)) * 0.5), 2.0))));
+    c = mix(c, vec3(0.13, 0.13, 0.15), cov(sdBox(q, vec2((x1 - 1.0), ay), vec2(2.0, 4.0))));
+  }
+  c = mix(c, vec3(0.35, 0.36, 0.38), cov(sdBox(q, vec2(x0, (-90.0)), vec2(2.0, 9.0))));
+  return c;
+}
+vec3 padSmoke(vec3 col, vec2 p, float px, float gy, float k, float tm) {
+  if ((k < 0.02)) {
+    return col;
+  }
+  vec2 q = vec2((p.x - px), (p.y - gy));
+  if ((((abs(q.x) > 170.0) || (q.y > 12.0)) || (q.y < (-80.0)))) {
+    return col;
+  }
+  float nz = fbm(vec2(((q.x * 0.045) - (tm * 0.2)), ((q.y * 0.06) - (tm * 0.5))));
+  float w = (30.0 + (110.0 * k));
+  float h = (10.0 + (36.0 * k));
+  float dd = length(vec2((q.x / w), (((q.y + (h * 0.6))) / h)));
+  float a = ((((1.0 - sstep(0.45, 1.0, (dd + (((nz - 0.45)) * 0.9))))) * clamp((k * 1.2), 0.0, 1.0)) * 0.92);
+  vec3 sc = mix(vec3(0.97, 0.95, 0.92), vec3(0.66, 0.64, 0.62), clamp((nz * 1.3), 0.0, 1.0));
+  vec3 o = mix(col, sc, a);
+  o = (o + ((((vec3(1.0, 0.55, 0.2) * a) * exp(((-abs(q.x)) * 0.03))) * 0.25) * k));
+  return o;
+}
+float bHeight(int hp, vec2 q) {
+  if ((hp == 1)) {
+    return ((noise2((q * 1.2)) * 0.6) + (noise2((q * 3.5)) * 0.4));
+  }
+  if ((hp == 2)) {
+    return (0.5 + (0.5 * sin((((q.x * 0.35) + (q.y * 0.25)) + (noise2((q * 0.15)) * 6.0)))));
+  }
+  if ((hp == 3)) {
+    return (0.5 + (0.5 * sin((((q.y + (noise2(vec2((q.x * 0.04), (q.y * 0.2))) * 9.0))) * 0.8))));
+  }
+  if ((hp == 4)) {
+    vec2 cl = (q / 5.0);
+    vec2 f = (fract(cl) - vec2(0.5));
+    float pit = (0.7 - (0.5 * ((1.0 - sstep(0.0, 0.32, length(f))))));
+    return (((hash2(floor(cl)) > 0.45) ? pit : 0.7) + (noise2((q * 1.5)) * 0.1));
+  }
+  return (((noise2((q * 0.5)) * 0.55) + (noise2((q * 1.6)) * 0.30)) + (noise2((q * 4.0)) * 0.15));
+}
+vec3 bTint(int hp, vec2 q, vec3 base, float h) {
+  if ((hp == 1)) {
+    float fleck = sstep(0.85, 0.95, noise2((q * 3.0)));
+    return mix((base * ((0.70 + (0.60 * h)))), vec3(0.78, 0.96, 0.55), (fleck * 0.45));
+  }
+  if ((hp == 2)) {
+    float streak = sstep(0.90, 1.0, h);
+    float crk = (1.0 - sstep(0.0, 0.03, abs((noise2(((q * 0.18) + vec2(3.0, 3.0))) - 0.5))));
+    return mix(mix((base * ((0.85 + (0.30 * h)))), vec3(0.92, 0.97, 1.0), (streak * 0.4)), vec3(0.90, 0.96, 1.0), (crk * 0.55));
+  }
+  if ((hp == 3)) {
+    float fine = noise2(vec2((q.x * 0.1), (q.y * 3.0)));
+    return ((base * ((0.72 + (0.50 * h)))) * ((0.90 + (0.20 * fine))));
+  }
+  if ((hp == 4)) {
+    return ((base * ((0.62 + (0.55 * h)))) * ((0.92 + (0.16 * noise2((q * 2.0))))));
+  }
+  vec3 rock = ((base * 0.45) * ((0.70 + (0.60 * h))));
+  float crack = (1.0 - sstep(0.0, 0.05, abs((noise2(((q * 0.2) + vec2(7.0, 1.0))) - 0.5))));
+  return mix(rock, vec3(1.0, 0.72, 0.22), (crack * 0.85));
+}
+vec3 skCol(int k) {
+  if ((k == 1)) {
+    return vec3(0.30, 0.90, 1.00);
+  }
+  if ((k == 2)) {
+    return vec3(0.75, 0.55, 1.00);
+  }
+  if ((k == 3)) {
+    return vec3(1.00, 0.55, 0.20);
+  }
+  if ((k == 4)) {
+    return vec3(0.40, 1.00, 0.50);
+  }
+  if ((k == 6)) {
+    return vec3(1.00, 0.92, 0.30);
+  }
+  if ((k == 7)) {
+    return vec3(0.60, 0.95, 0.20);
+  }
+  if ((k == 8)) {
+    return vec3(0.30, 0.60, 1.00);
+  }
+  if ((k == 9)) {
+    return vec3(0.20, 0.95, 0.85);
+  }
+  if ((k == 10)) {
+    return vec3(1.00, 0.30, 0.30);
+  }
+  if ((k == 11)) {
+    return vec3(1.00, 0.76, 0.20);
+  }
+  if ((k == 12)) {
+    return vec3(0.92, 0.42, 1.00);
+  }
+  if ((k == 13)) {
+    return vec3(0.95, 0.97, 1.00);
+  }
+  if ((k == 14)) {
+    return vec3(1.00, 0.15, 0.40);
+  }
+  return vec3(1.00, 0.40, 0.65);
+}
+float seg7(int m, vec2 p) {
+  float d = 1000.0;
+  float r = 0.09;
+  if (((m & 1) != 0)) { d = min(d, sdSeg(p, vec2((-0.3), (-0.7)), vec2(0.3, (-0.7)), r)); }
+  if (((m & 2) != 0)) { d = min(d, sdSeg(p, vec2(0.3, (-0.7)), vec2(0.3, 0.0), r)); }
+  if (((m & 4) != 0)) { d = min(d, sdSeg(p, vec2(0.3, 0.0), vec2(0.3, 0.7), r)); }
+  if (((m & 8) != 0)) { d = min(d, sdSeg(p, vec2((-0.3), 0.7), vec2(0.3, 0.7), r)); }
+  if (((m & 16) != 0)) { d = min(d, sdSeg(p, vec2((-0.3), 0.0), vec2((-0.3), 0.7), r)); }
+  if (((m & 32) != 0)) { d = min(d, sdSeg(p, vec2((-0.3), (-0.7)), vec2((-0.3), 0.0), r)); }
+  if (((m & 64) != 0)) { d = min(d, sdSeg(p, vec2((-0.3), 0.0), vec2(0.3, 0.0), r)); }
+  return d;
+}
+float skSym(int k, vec2 p) {
+  float r = 0.14;
+  if ((k == 1)) {
+    float d = sdSeg(p, vec2((-0.7), 0.0), vec2(0.7, 0.0), r);
+    d = min(d, sdSeg(p, vec2((-0.7), 0.0), vec2((-0.4), 0.3), r));
+    d = min(d, sdSeg(p, vec2((-0.7), 0.0), vec2((-0.4), (-0.3)), r));
+    d = min(d, sdSeg(p, vec2(0.7, 0.0), vec2(0.4, 0.3), r));
+    d = min(d, sdSeg(p, vec2(0.7, 0.0), vec2(0.4, (-0.3)), r));
+    return d;
+  }
+  if ((k == 2)) {
+    float d = (abs((length(p) - 0.6)) - 0.1);
+    d = min(d, sdSeg(p, vec2(0.0, 0.0), vec2(0.0, (-0.4)), 0.09));
+    d = min(d, sdSeg(p, vec2(0.0, 0.0), vec2(0.25, 0.0), 0.09));
+    return d;
+  }
+  if ((k == 3)) {
+    float d = sdSeg(p, vec2(0.0, 0.65), vec2(0.0, (-0.65)), r);
+    d = min(d, sdSeg(p, vec2(0.0, (-0.65)), vec2((-0.35), (-0.3)), r));
+    d = min(d, sdSeg(p, vec2(0.0, (-0.65)), vec2(0.35, (-0.3)), r));
+    return d;
+  }
+  if ((k == 4)) {
+    float d = sdSeg(p, vec2((-0.55), (-0.45)), vec2((-0.55), 0.3), r);
+    d = min(d, sdSeg(p, vec2(0.55, (-0.45)), vec2(0.55, 0.3), r));
+    d = min(d, sdSeg(p, vec2((-0.55), 0.3), vec2(0.55, 0.3), r));
+    return d;
+  }
+  if ((k == 14)) {
+    float d = (abs((length(p) - 0.5)) - 0.09);
+    d = min(d, (length(p) - 0.13));
+    d = min(d, sdSeg(p, vec2((-0.85), 0.0), vec2((-0.3), 0.0), 0.09));
+    d = min(d, sdSeg(p, vec2(0.3, 0.0), vec2(0.85, 0.0), 0.09));
+    d = min(d, sdSeg(p, vec2(0.0, (-0.85)), vec2(0.0, (-0.3)), 0.09));
+    d = min(d, sdSeg(p, vec2(0.0, 0.3), vec2(0.0, 0.85), 0.09));
+    return d;
+  }
+  if ((k >= 11)) {
+    int m1 = 6;
+    if ((k == 12)) { m1 = 91; } else if ((k == 13)) { m1 = 79; }
+    vec2 q = (p / 0.75);
+    return (min(seg7(m1, (q - vec2((-0.56), 0.0))), seg7(63, (q - vec2(0.56, 0.0)))) * 0.75);
+  }
+  if ((k >= 6)) {
+    float d = 1000.0;
+    if ((k == 6)) {
+      d = (min(length((p - vec2((-0.42), 0.0))), length((p - vec2(0.42, 0.0)))) - 0.32);
+    } else if ((k == 7)) {
+      d = (min(length((p - vec2(0.0, (-0.45)))), min(length((p - vec2((-0.5), 0.35))), length((p - vec2(0.5, 0.35))))) - 0.27);
+    } else if ((k == 8)) {
+      d = (min(min(length((p - vec2((-0.45), (-0.45)))), length((p - vec2(0.45, (-0.45))))), min(length((p - vec2((-0.45), 0.45))), length((p - vec2(0.45, 0.45))))) - 0.28);
+    } else if ((k == 9)) {
+      d = (min(length(p), min(min(length((p - vec2((-0.55), (-0.45)))), length((p - vec2(0.55, (-0.45))))), min(length((p - vec2((-0.55), 0.45))), length((p - vec2(0.55, 0.45)))))) - 0.2);
+    } else {
+      d = (min(min(length((p - vec2((-0.38), (-0.55)))), length((p - vec2(0.38, (-0.55))))), min(min(length((p - vec2((-0.38), 0.0))), length((p - vec2(0.38, 0.0)))), min(length((p - vec2((-0.38), 0.55))), length((p - vec2(0.38, 0.55)))))) - 0.2);
+    }
+    return d;
+  }
+  return min(sdSeg(p, vec2((-0.5), 0.0), vec2(0.5, 0.0), 0.15), sdSeg(p, vec2(0.0, (-0.5)), vec2(0.0, 0.5), 0.15));
+}
+float rainLayer(vec2 p, float t, float scale, float speed, float wid, float len, float seed) {
+  float qx = (((p.x + (p.y * 0.22))) / scale);
+  float qy = ((p.y / ((scale * 4.0))) - (t * speed));
+  float ci = floor(qx);
+  float yy = (qy + (hash1(((ci * 1.7) + seed)) * 9.0));
+  float fy = fract(yy);
+  float fx = abs((fract(qx) - 0.5));
+  float on = step(0.45, hash1((((ci * 3.1) + (floor(yy) * 5.7)) + seed)));
+  float streak = (((fy / len)) * step(fy, len));
+  return ((on * streak) * ((1.0 - sstep((wid * 0.5), wid, fx))));
+}
+float snowLayer(vec2 p, float t, float scale, float speed, float rad, float seed, float dens) {
+  vec2 q = (p / scale);
+  q.y = (q.y - (t * speed));
+  q.x = (q.x + (sin((((t * 0.6) + (q.y * 0.9)) + seed)) * 0.35));
+  vec2 cell = floor(q);
+  vec2 f = fract(q);
+  float h = hash2((cell + vec2(seed, (seed * 1.7))));
+  vec2 pos = vec2((0.2 + (0.6 * hash1(((h * 91.0) + 3.7)))), (0.2 + (0.6 * hash1(((h * 57.0) + 8.1)))));
+  float d = length((((f - pos)) * scale));
+  return (step(h, dens) * ((1.0 - sstep((rad * 0.45), rad, d))));
+}
+void main() {
+  int kind = int((vK.x + 0.5));
+  vec2 px = (vUv * vSz);
+  if (((kind % 10) == 0)) {
+    int skb = (kind / 10);
+    float lamt = clamp((((vK.x - float(kind))) * 2.04), 0.0, 1.0);
+    vec2 hs = (vSz * 0.5);
+    vec2 c = (px - hs);
+    float ex = (hs.x - abs(c.x));
+    float ey = (hs.y - abs(c.y));
+    float bw = min(5.0, (min(hs.x, hs.y) * 0.5));
+    vec3 n = vec3(0.0, 0.0, 1.0);
+    if (((ex < bw) && (ex <= ey))) {
+      n = normalize(vec3(((sign(c.x) * ((1.0 - (ex / bw)))) * 1.5), 0.0, 1.0));
+    } else if ((ey < bw)) {
+      n = normalize(vec3(0.0, ((sign(c.y) * ((1.0 - (ey / bw)))) * 1.5), 1.0));
+    }
+    vec3 base = vC.rgb;
+    float seedv = 0.0;
+    if ((vK.w >= 1.0)) {
+      int hpI = clamp(int(floor((vK.w / 100.0))), 1, 5);
+      float sdv = (vK.w - (float(hpI) * 100.0));
+      seedv = sdv;
+      vec2 q = (px + vec2((sdv * 13.1), (sdv * 7.7)));
+      float h = bHeight(hpI, q);
+      base = bTint(hpI, q, base, h);
+      vec2 e = vec2(0.8, 0.0);
+      float gx = (bHeight(hpI, (q + e)) - bHeight(hpI, (q - e)));
+      float gy = (bHeight(hpI, (q + e.yx)) - bHeight(hpI, (q - e.yx)));
+      float bump = 0.9;
+      if ((hpI == 2)) {
+        bump = 0.5;
+      } else if ((hpI == 3)) {
+        bump = 0.6;
+      } else if ((hpI == 4)) {
+        bump = 1.2;
+      }
+      n = normalize((n + (vec3(gx, gy, 0.0) * bump)));
+    } else if ((vK.w > 0.0)) {
+      vec2 q = (px + vec2((vK.w * 5.0), 0.0));
+      base = (base * ((0.88 + (0.24 * noise2(vec2((q.x * 0.04), (q.y * 1.8)))))));
+    }
+    vec3 emis = vec3(0.0);
+    if ((skb > 0)) {
+      float tm = uU[0].z;
+      vec3 scol = skCol(skb);
+      float edge = min(ex, ey);
+      float hue = fract((((tm * 0.35) + (vUv.x * 0.6)) + (vUv.y * 0.4)));
+      vec3 rb = (vec3(0.5) + (0.5 * cos((6.2832 * ((vec3(hue) + vec3(0.0, 0.33, 0.67)))))));
+      float pulse = (0.5 + (0.5 * sin(((tm * 4.0) + seedv))));
+      base = mix(base, rb, (((1.0 - sstep(0.0, 3.2, edge))) * 0.85));
+      float sw = fract((((((vUv.x + (vUv.y * 0.6))) * 0.8) - (tm * 0.6)) + (seedv * 0.07)));
+      emis = (emis + (((vec3(1.0, 0.97, 0.85) * sstep(0.0, 0.05, sw)) * ((1.0 - sstep(0.05, 0.16, sw)))) * 0.55));
+      float spk = hash2((floor((px / 4.0)) + vec2(seedv, floor((tm * 3.0)))));
+      emis = (emis + ((vec3(1.0) * step(0.985, spk)) * 0.8));
+      float isc = (hs.y * 0.85);
+      float sd = skSym(skb, (((px - hs)) / isc));
+      base = mix(base, vec3(1.0), (((1.0 - sstep((-0.10), 0.10, sd))) * 0.92));
+      emis = (emis + (scol * ((0.10 + (0.20 * pulse)))));
+    }
+    float grad = (1.0 + (0.18 * ((0.5 - vUv.y))));
+    vec2 ctr = ((vWp - px) + hs);
+    float ba = vC.a;
+    fragColor = vec4((((lit(n, vWp, (base * grad), vK.y, vK.z, ctr, lamt) + emis)) * ba), ba);
+    return;
+  }
+  if ((kind == 7)) {
+    int tp = int((vK.y + 0.5));
+    vec2 hs2 = (vSz * 0.5);
+    vec2 c2 = (px - hs2);
+    float d = sdRBox(c2, vec2(0.0), (hs2 - vec2(1.5)), (hs2.y - 1.5));
+    vec3 col0 = skCol(tp);
+    float pulse = (0.5 + (0.5 * sin(((uU[0].z * 7.0) + float(tp)))));
+    vec3 cc = (col0 * ((0.70 + (0.45 * clamp((0.5 - (c2.y / ((hs2.y * 2.0)))), 0.0, 1.0)))));
+    float sw = fract(((vUv.x * 0.9) - (uU[0].z * 0.9)));
+    cc = (cc + (((vec3(1.0) * sstep(0.0, 0.06, sw)) * ((1.0 - sstep(0.06, 0.18, sw)))) * 0.45));
+    cc = mix(cc, vec3(1.0), (((1.0 - sstep(0.0, 2.2, (-d)))) * ((0.55 + (0.35 * pulse)))));
+    float sd = skSym(tp, (c2 / ((hs2.y * 0.75))));
+    cc = mix(cc, vec3(0.04, 0.08, 0.18), (((1.0 - sstep((-0.08), 0.08, sd))) * 0.95));
+    float a = cov(d);
+    fragColor = vec4((cc * a), a);
+    return;
+  }
+  if ((kind == 1)) {
+    vec2 p = (((vUv - vec2(0.5))) * 2.0);
+    float r2 = dot(p, p);
+    if ((r2 > 1.0)) {
+      discard;
+    }
+    vec3 n = vec3(p, sqrt((1.0 - r2)));
+    vec3 col = mix(vec3(0.10, 0.22, 0.55), vec3(1.0), pow(n.z, 1.2));
+    col = (col * ((0.55 + (0.45 * sstep(0.0, 0.4, n.z)))));
+    col += ((vec3(1.0) * pow(max(dot(n, normalize(vec3((-0.4), (-0.5), 0.75))), 0.0), 24.0)) * 0.6);
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+  if ((kind == 2)) {
+    fragColor = vec4((vC.rgb * vC.a), vC.a);
+    return;
+  }
+  if ((kind == 3)) {
+    float d = (length((vUv - vec2(0.5))) * 2.0);
+    if ((d > 1.0)) {
+      discard;
+    }
+    float f = pow((1.0 - d), 2.0);
+    fragColor = vec4(((vC.rgb * f) * vC.a), 0.0);
+    return;
+  }
+  if ((kind == 4)) {
+    float t = uU[0].z;
+    vec2 p = vWp;
+    float y = vUv.y;
+    float x = (vUv.x * 1.3333);
+    float rainA = uU[1].x;
+    float snowA = uU[1].y;
+    float fogA = uU[1].z;
+    float ov = clamp(max(rainA, max((snowA * 0.85), (fogA * 0.6))), 0.0, 1.0);
+    float gl = max(rainA, (snowA * 0.45));
+    vec3 col = mix(vec3(0.14, 0.38, 0.78), vec3(0.70, 0.84, 0.95), pow(sstep(0.0, 0.62, y), 1.3));
+    float sdist = length((p - vec2(690.0, 44.0)));
+    col = mix(col, (vec3(0.50, 0.54, 0.60) * ((1.0 + (0.25 * snowA)))), (ov * 0.75));
+    col += (((vec3(1.0, 0.90, 0.60) * exp(((-sdist) * 0.011))) * 0.30) * ((1.0 - ov)));
+    col = mix(col, vec3(1.0, 0.98, 0.88), (((1.0 - sstep(15.0, 17.5, sdist))) * ((1.0 - ov))));
+    if ((y < 0.62)) {
+      vec3 cLo = mix(vec3(0.66, 0.72, 0.84), vec3(0.36, 0.39, 0.46), gl);
+      vec3 cHi = mix(vec3(1.0, 1.0, 0.99), vec3(0.66, 0.69, 0.75), (gl * 0.9));
+      vec2 cp = vec2(((x * 3.0) + (t * 0.06)), (y * 7.0));
+      float cd = fbm(cp);
+      float cs = fbm((cp + vec2(0.07, (-0.14))));
+      float cm = (sstep((0.36 - (0.18 * ov)), (0.60 - (0.10 * ov)), cd) * ((1.0 - sstep((0.34 + (0.2 * ov)), (0.54 + (0.2 * ov)), y))));
+      float cshade = clamp((0.55 + (((cd - cs)) * 3.0)), 0.0, 1.0);
+      col = mix(col, mix(cLo, cHi, cshade), (cm * 0.92));
+      cp = vec2((((x * 1.5) + (t * 0.11)) + 3.7), ((y * 4.2) + 1.3));
+      cd = fbm(cp);
+      cs = fbm((cp + vec2(0.06, (-0.12))));
+      cm = (sstep((0.52 - (0.22 * ov)), (0.68 - (0.14 * ov)), cd) * ((1.0 - sstep((0.26 + (0.25 * ov)), (0.46 + (0.25 * ov)), y))));
+      cshade = clamp((0.5 + (((cd - cs)) * 4.0)), 0.0, 1.0);
+      col = mix(col, mix(cLo, cHi, cshade), (cm * 0.95));
+    }
+    if ((p.y < 230.0)) {
+      float cop = (0.95 - (0.25 * fogA));
+      col = cloudObj(col, p, cloudX(t, 6.0, 0.10), 58.0, 0.55, 1.0, gl, (cop * 0.85));
+      col = cloudObj(col, p, cloudX(t, 7.0, 0.62), 92.0, 0.62, 2.0, gl, (cop * 0.85));
+      col = cloudObj(col, p, cloudX(t, 11.0, 0.35), 72.0, 0.85, 3.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 13.0, 0.85), 128.0, 0.95, 4.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 18.0, 0.55), 108.0, 1.20, 5.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 21.0, 0.05), 150.0, 1.05, 6.0, gl, cop);
+    }
+    if ((y > 0.24)) {
+      vec3 m = mtn(x, y, 0.52, 0.26, 1.2, 3.0, (t * 0.004), 0.0);
+      vec3 lc = mix(vec3(0.52, 0.64, 0.79), vec3(0.72, 0.83, 0.92), clamp((m.y / 0.25), 0.0, 1.0));
+      lc = (lc * ((0.94 + clamp((m.z * 2.0), (-0.10), 0.10))));
+      lc = mix(lc, vec3(0.96, 0.98, 1.0), ((((1.0 - sstep(0.0, 0.05, m.y))) * ((1.0 - sstep(0.30, 0.36, y)))) * 0.9));
+      col = mix(col, lc, m.x);
+      m = mtn(x, y, 0.575, 0.15, 2.1, 11.0, (t * 0.010), 0.0);
+      lc = mix(vec3(0.36, 0.50, 0.64), vec3(0.50, 0.65, 0.76), clamp((m.y / 0.18), 0.0, 1.0));
+      lc = (lc * ((0.92 + clamp((m.z * 2.5), (-0.12), 0.12))));
+      lc = mix(lc, vec3(0.30, 0.46, 0.40), (step(0.58, noise2(vec2(((x * 40.0) + (t * 0.19)), (y * 70.0)))) * 0.35));
+      col = mix(col, lc, m.x);
+      m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, (t * 0.02), 0.0);
+      lc = mix(vec3(0.30, 0.50, 0.38), vec3(0.33, 0.55, 0.30), clamp((m.y / 0.05), 0.0, 1.0));
+      lc = (lc * ((0.95 + clamp((m.z * 4.0), (-0.08), 0.08))));
+      lc = mix(lc, vec3(0.14, 0.30, 0.17), (step(0.60, noise2(vec2(((x * 90.0) + (t * 0.7)), (y * 160.0)))) * 0.45));
+      col = mix(col, lc, m.x);
+      m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, (t * 0.035), 0.0);
+      lc = mix(vec3(0.30, 0.55, 0.20), vec3(0.38, 0.62, 0.24), clamp((m.y / 0.04), 0.0, 1.0));
+      float fp = noise2(vec2((((x + (t * 0.01))) * 14.0), (y * 45.0)));
+      lc = mix(lc, vec3(0.66, 0.64, 0.28), (sstep(0.55, 0.72, fp) * 0.55));
+      lc = mix(lc, vec3(0.22, 0.46, 0.16), (((1.0 - sstep(0.15, 0.30, fp))) * 0.5));
+      col = mix(col, lc, m.x);
+    }
+    if ((y > 0.626)) {
+      float g1 = noise2(vec2((((x + (t * 0.008))) * 55.0), (y * 85.0)));
+      float g2 = noise2(vec2((((x + (t * 0.008))) * 7.0), (y * 24.0)));
+      vec3 fc = mix(vec3(0.38, 0.60, 0.22), vec3(0.27, 0.50, 0.16), clamp((((y - 0.626)) / 0.1), 0.0, 1.0));
+      fc = ((fc * ((0.88 + (0.22 * g1)))) * ((0.92 + (0.16 * g2))));
+      col = mix(fc, (vec3(0.92, 0.95, 0.98) * ((0.90 + (0.10 * g1)))), (snowA * 0.75));
+    }
+    col = treeRow(col, p, 378.0, 64.0, 0.55, (t * 3.0), 1.0, 0.75, 0.30);
+    col = cowObj(col, p, 408.0, 0.80, 1.0, 0.0, uU[2]);
+    col = cowObj(col, p, 402.0, 0.70, (-1.0), 1.0, uU[3]);
+    col = sheepObj(col, p, 395.0, 0.65, 1.0, uU[4]);
+    col = sheepObj(col, p, 397.0, 0.60, 1.0, uU[5]);
+    col = sheepObj(col, p, 413.0, 0.75, (-1.0), uU[6]);
+    col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0);
+    if (((p.y > 431.0) && (p.y < 487.0))) {
+      vec3 rc = (vec3(0.23, 0.24, 0.26) * ((0.92 + (0.16 * noise2((p * vec2(0.6, 0.9)))))));
+      rc = (rc * ((0.95 + ((0.10 * ((p.y - 431.0))) / 56.0))));
+      rc = mix(rc, vec3(0.62, 0.60, 0.55), (1.0 - sstep(433.0, 435.0, p.y)));
+      rc = mix(rc, vec3(0.88, 0.88, 0.86), cov((abs((p.y - 438.5)) - 0.9)));
+      float dx = fract((((p.x + (t * 10.0))) / 52.0));
+      rc = mix(rc, vec3(0.92, 0.88, 0.50), (step(dx, 0.5) * cov((abs((p.y - 459.0)) - 1.1))));
+      rc = mix(rc, vec3(0.88, 0.88, 0.86), cov((abs((p.y - 481.0)) - 0.9)));
+      col = rc;
+    }
+    col = carObj(col, p, uU[13].x, 455.0, 0.82, (-1.0), vec3(0.15, 0.32, 0.62), 1.0);
+    col = carObj(col, p, uU[14].x, 455.0, 0.82, (-1.0), vec3(0.95, 0.78, 0.15), 0.0);
+    col = roadsterObj(col, p, uU[21].x, 455.0, 0.82, (-1.0), uU[21].y, uU[21].z, uU[21].w);
+    col = carObj(col, p, uU[15].x, 478.0, 1.0, 1.0, vec3(0.78, 0.10, 0.10), 0.0);
+    col = carObj(col, p, uU[16].x, 478.0, 1.0, 1.0, vec3(0.12, 0.40, 0.70), 0.0);
+    col = roadsterObj(col, p, uU[17].x, 478.0, 1.0, 1.0, uU[17].y, uU[17].z, uU[17].w);
+    if (((p.y > 487.0) && (p.y < 509.0))) {
+      float sl = fract((((p.x + (t * 12.0))) / 46.0));
+      vec3 sw2 = mix(vec3(0.70, 0.68, 0.64), vec3(0.62, 0.60, 0.56), clamp((((p.y - 487.0)) / 22.0), 0.0, 1.0));
+      sw2 = (sw2 * ((0.96 + (0.08 * noise2((p * 0.7))))));
+      sw2 = mix(sw2, (sw2 * 0.72), cov(((min(sl, (1.0 - sl)) * 46.0) - 0.5)));
+      sw2 = mix(sw2, vec3(0.80, 0.78, 0.74), (1.0 - sstep(487.0, 490.0, p.y)));
+      sw2 = mix(sw2, (sw2 * 0.8), sstep(505.0, 509.0, p.y));
+      col = sw2;
+    }
+    col = person(col, p, 502.0, 0.80, 1.0, vec3(0.75, 0.15, 0.15), vec3(0.15, 0.25, 0.50), vec3(0.15, 0.10, 0.08), uU[7]);
+    col = person(col, p, 500.0, 0.80, (-1.0), vec3(0.20, 0.50, 0.30), vec3(0.25, 0.25, 0.30), vec3(0.55, 0.35, 0.15), uU[8]);
+    col = person(col, p, 503.0, 0.78, 1.0, vec3(0.90, 0.80, 0.20), vec3(0.30, 0.30, 0.35), vec3(0.20, 0.15, 0.10), uU[9]);
+    col = person(col, p, 503.0, 0.60, 1.0, vec3(0.30, 0.60, 0.85), vec3(0.50, 0.30, 0.20), vec3(0.85, 0.70, 0.30), uU[10]);
+    col = person(col, p, 501.0, 0.80, 1.0, vec3(0.95, 0.50, 0.10), vec3(0.10, 0.10, 0.12), vec3(0.10, 0.08, 0.06), uU[11]);
+    col = person(col, p, 499.0, 0.80, 1.0, vec3(0.20, 0.75, 0.80), vec3(0.12, 0.12, 0.16), vec3(0.10, 0.08, 0.06), uU[22]);
+    col = person(col, p, 505.0, 0.82, (-1.0), vec3(0.90, 0.25, 0.55), vec3(0.15, 0.15, 0.20), vec3(0.60, 0.40, 0.15), uU[23]);
+    col = skaterObj(col, p, 504.0, 0.80, 1.0, vec3(0.85, 0.20, 0.20), vec3(0.18, 0.22, 0.40), vec3(0.12, 0.09, 0.06), vec3(0.90, 0.75, 0.15), uU[24]);
+    col = skaterObj(col, p, 501.0, 0.78, (-1.0), vec3(0.25, 0.55, 0.85), vec3(0.22, 0.22, 0.25), vec3(0.50, 0.30, 0.12), vec3(0.20, 0.65, 0.40), uU[25]);
+    col = bikerObj(col, p, 506.0, 0.80, 1.0, vec3(0.95, 0.80, 0.15), vec3(0.12, 0.14, 0.22), vec3(0.85, 0.15, 0.15), vec3(0.15, 0.40, 0.80), uU[26]);
+    col = bikerObj(col, p, 505.0, 0.78, (-1.0), vec3(0.30, 0.70, 0.35), vec3(0.20, 0.20, 0.22), vec3(0.95, 0.95, 0.95), vec3(0.80, 0.20, 0.20), uU[27]);
+    if ((p.y >= 509.0)) {
+      float sx = (p.x + (t * 12.0));
+      float gA = noise2(vec2((sx * 0.45), (p.y * 0.9)));
+      float gB = noise2(vec2((sx * 0.08), (p.y * 0.1)));
+      vec3 gc = mix(vec3(0.32, 0.58, 0.21), vec3(0.20, 0.40, 0.14), clamp((((p.y - 509.0)) / 91.0), 0.0, 1.0));
+      gc = ((gc * ((0.82 + (0.30 * gA)))) * ((0.90 + (0.20 * gB))));
+      vec2 fcell = vec2((sx / 11.0), (p.y / 11.0));
+      float fh = hash2(floor(fcell));
+      if ((fh > 0.955)) {
+        vec2 fo = (((fract(fcell) - vec2(0.5))) * 11.0);
+        vec3 fcol = mix(vec3(0.98, 0.92, 0.30), vec3(0.97, 0.97, 0.95), step(0.5, hash1((fh * 91.0))));
+        gc = mix(gc, fcol, cov((length(fo) - 1.5)));
+      }
+      col = mix(gc, (vec3(0.92, 0.95, 0.98) * ((0.88 + (0.12 * gA)))), (snowA * 0.75));
+    }
+    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
+    col = rocketObj(col, p, uU[18], uU[19]);
+    col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
+    col = padSmoke(col, p, ${PAD_X}.0, (${PAD_Y}.0 + 8.0), uU[19].z, t);
+    col = dogObj(col, p, 530.0, 1.0, 1.0, uU[12], t);
+    for (int i = 0; (i < 5); i = (i + 1)) {
+      float fi = float(i);
+      float rk = floor((((fi + 1.0)) * 0.5));
+      float side = ((((i % 2)) == 1) ? 1.0 : (-1.0));
+      float bx = lane(t, 24.0, (0.22 - ((15.0 * rk) / 960.0)), 1.0);
+      float by = ((30.0 + (sin((t * 0.35)) * 4.0)) + ((side * rk) * 8.0));
+      col = birdObj(col, p, bx, by, 0.95, 1.0, (fi * 0.9), t);
+    }
+    col = birdObj(col, p, lane(t, 33.0, 0.70, (-1.0)), (346.0 + (sin((t * 0.6)) * 10.0)), 0.55, (-1.0), 0.5, t);
+    col = birdObj(col, p, lane(t, 41.0, 0.25, (-1.0)), (328.0 + (sin(((t * 0.9) + 1.0)) * 8.0)), 0.45, (-1.0), 2.2, t);
+    col = birdObj(col, p, lane(t, 29.0, 0.88, 1.0), (368.0 + (sin(((t * 0.7) + 2.0)) * 9.0)), 0.50, 1.0, 4.0, t);
+    col = mix(col, (vec3(dot(col, vec3(0.30, 0.59, 0.11))) * 0.8), (rainA * 0.4));
+    if ((fogA > 0.01)) {
+      float fg = fbm(vec2(((x * 2.2) + (t * 0.03)), ((y * 5.0) + (t * 0.01))));
+      float depth = (1.0 - sstep(0.50, 1.0, y));
+      float f = (mix(0.50, 0.95, depth) * ((0.80 + (0.45 * fg))));
+      col = mix(col, vec3(0.80, 0.83, 0.86), clamp((f * fogA), 0.0, 1.0));
+    }
+    if ((rainA > 0.01)) {
+      float ra = rainLayer(p, t, 14.0, 12.0, 0.08, 0.5, 1.0);
+      ra = max(ra, (rainLayer(p, t, 9.0, 14.0, 0.10, 0.45, 5.0) * 0.8));
+      ra = max(ra, (rainLayer(p, t, 6.0, 16.0, 0.14, 0.4, 9.0) * 0.6));
+      col = mix(col, vec3(0.82, 0.88, 0.97), ((ra * 0.55) * rainA));
+    }
+    if ((snowA > 0.01)) {
+      float sa = snowLayer(p, t, 22.0, 3.0, 3.2, 1.0, 0.18);
+      sa = max(sa, (snowLayer(p, t, 14.0, 3.5, 2.4, 4.0, 0.20) * 0.9));
+      sa = max(sa, (snowLayer(p, t, 9.0, 4.0, 1.7, 8.0, 0.22) * 0.8));
+      col = mix(col, vec3(1.0), (sa * snowA));
+    }
+    col = (col * ((1.0 - (0.22 * length((vUv - vec2(0.5)))))));
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+  if ((kind == 6)) {
+    float d = (length((vUv - vec2(0.5))) * 2.0);
+    float w = (sstep(0.78, 0.92, d) * ((1.0 - sstep(0.92, 1.0, d))));
+    fragColor = vec4(((vC.rgb * w) * vC.a), 0.0);
+    return;
+  }
+  float e = min(min(px.x, (vSz.x - px.x)), min(px.y, (vSz.y - px.y)));
+  fragColor = vec4(0.0, 0.0, 0.0, (sstep(0.0, 7.0, e) * vC.a));
+  return;
+}
+`;
 
+const MAXI = 4096, FLOATS = 12;
+const QS = new URLSearchParams(location.search);
+const FORCE_GL = QS.has('gl') || QS.get('renderer') === 'webgl';   // ?gl or ?renderer=webgl skips WebGPU
+let canvasClaimed = false;   // a canvas keeps the first context type it was given, so after a failed WebGPU attempt WebGL needs a clean one
+
+async function initWebGPU(canvas) {
+  if (!navigator.gpu) throw new Error('navigator.gpu is not available');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error('no usable GPU adapter found');
+  const device = await adapter.requestDevice();
   const module = device.createShaderModule({ code: SHADER });
-  const pipeline = device.createRenderPipeline({
+  if (module.getCompilationInfo) {
+    const bad = (await module.getCompilationInfo()).messages.find(m => m.type === 'error');
+    if (bad) throw new Error('WGSL error: ' + bad.message + ' (line ' + bad.lineNum + ')');
+  }
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  const desc = {
     layout: 'auto',
     vertex: { module, entryPoint: 'vs' },
     fragment: { module, entryPoint: 'fs', targets: [{ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
     primitive: { topology: 'triangle-list' },
-  });
+  };
+  // the async variant rejects on a pipeline error (the sync one only reports it later), so a broken pipeline falls back too
+  const pipeline = device.createRenderPipelineAsync ? await device.createRenderPipelineAsync(desc) : device.createRenderPipeline(desc);
 
-  const MAX = 4096, FLOATS = 12;
-  const data = new Float32Array(MAX * FLOATS);
+  // everything that can fail without touching the canvas is done; only now claim it for WebGPU
+  canvasClaimed = true;
+  const ctx = canvas.getContext('webgpu');
+  if (!ctx) throw new Error('could not create a WebGPU canvas context');
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+
+  const data = new Float32Array(MAXI * FLOATS);
   const buffer = device.createBuffer({
     size: data.byteLength,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
-  const ubuf = device.createBuffer({ size: 32 + 20 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const ubuf = device.createBuffer({ size: 32 + 26 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const bind = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }],
   });
 
-  return { device, ctx, pipeline, buffer, bind, ubuf, data, MAX, FLOATS };
+  return { api: 'webgpu', device, ctx, pipeline, buffer, bind, ubuf, data, MAX: MAXI, FLOATS };
+}
+
+// (re)build every GL resource; also used after a lost context is restored
+async function setupGL(g) {
+  const gl = g.gl;
+  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const vs = compile(gl.VERTEX_SHADER, GLSL_VS), fs = compile(gl.FRAGMENT_SHADER, GLSL_FS);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  // the background shader is big: let the driver compile in parallel instead of freezing the page
+  const par = gl.getExtension('KHR_parallel_shader_compile');
+  if (par) while (!gl.getProgramParameter(prog, par.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 16));
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const log = [gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs), gl.getProgramInfoLog(prog)].filter(Boolean).join('\n');
+    throw new Error('WebGL shader error: ' + log);
+  }
+  g.prog = prog;
+  g.uloc = gl.getUniformLocation(prog, 'uU');
+  g.vao = gl.createVertexArray();
+  gl.bindVertexArray(g.vao);
+  g.vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, g.data.byteLength, gl.DYNAMIC_DRAW);
+  for (let i = 0; i < 3; i++) {   // 12 floats per instance = 3 vec4: (pos, size) / colour / params
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
+    gl.vertexAttribDivisor(i, 1);
+  }
+  gl.useProgram(prog);
+  gl.viewport(0, 0, g.canvas.width, g.canvas.height);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // premultiplied alpha, same as the WebGPU pipeline
+  gl.clearColor(0.04, 0.04, 0.04, 1);
+}
+
+async function initWebGL(canvas) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!gl) throw new Error('WebGL 2 is not available');
+  const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(112), MAX: MAXI, FLOATS, lost: false };
+  await setupGL(g);
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; setStatus('WebGL context lost - waiting for the browser to restore it…', 'err'); });
+  canvas.addEventListener('webglcontextrestored', () => {
+    setupGL(g).then(() => { g.lost = false; }, e => setStatus(e.message, 'err'));
+  });
+  return g;
+}
+
+// try WebGPU first; if it is missing or fails at any step, switch to WebGL 2
+async function init() {
+  let canvas = document.getElementById('c');
+  let why = '';
+  if (!FORCE_GL) {
+    try {
+      const g = await initWebGPU(canvas);
+      console.info('Renderer: WebGPU');
+      return g;
+    } catch (e) {
+      why = e.message;
+      console.warn('WebGPU did not work (' + why + '), falling back to WebGL 2');
+    }
+  }
+  if (canvasClaimed) {
+    const fresh = canvas.cloneNode(false);   // keeps id / size / attributes; no listeners are attached yet
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+  }
+  try {
+    const g = await initWebGL(canvas);
+    console.info('Renderer: WebGL 2');
+    return g;
+  } catch (e) {
+    throw new Error(why ? 'WebGPU failed (' + why + ') and ' + e.message : e.message);
+  }
 }
 
 function render(g, rects, uni) {
@@ -1051,6 +2341,18 @@ function render(g, rects, uni) {
   for (let i = 0; i < n; i++) {
     const r = rects[i];
     g.data.set([r.x, r.y, r.w, r.h, ...r.color, r.kind ?? 0, r.sh ?? 24, r.sp ?? 0.5, r.sd ?? 0], i * g.FLOATS);
+  }
+  if (g.api === 'webgl') {
+    if (g.lost) return;
+    const gl = g.gl;
+    gl.bindVertexArray(g.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, g.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, g.data, 0, n * g.FLOATS);
+    g.uarr.set(uni.length > g.uarr.length ? uni.slice(0, g.uarr.length) : uni);
+    gl.uniform4fv(g.uloc, g.uarr);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (n) gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
+    return;
   }
   g.device.queue.writeBuffer(g.buffer, 0, g.data, 0, n * g.FLOATS);
   g.device.queue.writeBuffer(g.ubuf, 0, new Float32Array(uni));
@@ -1187,7 +2489,7 @@ init().then(g => {
     // 特殊方塊:約 10%(至少 6 塊),打壞後掉落技能膠囊
     const idx = bricks.map((_, i) => i);
     const nsp = Math.min(idx.length, Math.max(COLS < 15 ? 3 : 6, Math.round(idx.length * 0.10)));
-    const POOL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10];
+    const POOL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14];
     for (let i = 0; i < nsp; i++) {
       const j = i + Math.floor(Math.random() * (idx.length - i));
       [idx[i], idx[j]] = [idx[j], idx[i]];
@@ -1276,13 +2578,14 @@ init().then(g => {
   // 階段 7:拋光(粒子、音效、M 靜音)
   const parts = [];
   // ---- 特殊方塊技能 ----
-  const SK_COL = [null, [0.30, 0.90, 1.00], [0.75, 0.55, 1.00], [1.00, 0.55, 0.20], [0.40, 1.00, 0.50], [1.00, 0.40, 0.65], [1.00, 0.92, 0.30], [0.60, 0.95, 0.20], [0.30, 0.60, 1.00], [0.20, 0.95, 0.85], [1.00, 0.30, 0.30]];
-  const SK_TIME = { wide: 15, slow: 10, pierce: 6 };   // 遊戲秒數
-  const skl = { wide: 0, slow: 0, pierce: 0, shield: false };
+  const SK_COL = [null, [0.30, 0.90, 1.00], [0.75, 0.55, 1.00], [1.00, 0.55, 0.20], [0.40, 1.00, 0.50], [1.00, 0.40, 0.65], [1.00, 0.92, 0.30], [0.60, 0.95, 0.20], [0.30, 0.60, 1.00], [0.20, 0.95, 0.85], [1.00, 0.30, 0.30], [1.00, 0.76, 0.20], [0.92, 0.42, 1.00], [0.95, 0.97, 1.00], [1.00, 0.15, 0.40]];
+  const SK_TIME = { wide: 15, slow: 10, pierce: 6, homing: 15 };   // 遊戲秒數
+  const skl = { wide: 0, slow: 0, pierce: 0, homing: 0, shield: false };
   const drops = [];
   const SLOW = 0.7, PADDLE_W = 110, PADDLE_WIDE = 180;
+  const BALLS_OF = { 6: 2, 7: 3, 8: 4, 9: 5, 10: 6, 11: 10, 12: 20, 13: 30 };   // 技能編號 -> 球數
   const curSpd = () => SPEED * (skl.slow > 0 ? SLOW : 1);
-  const resetSk = () => { skl.wide = skl.slow = skl.pierce = 0; skl.shield = false; };
+  const resetSk = () => { skl.wide = skl.slow = skl.pierce = skl.homing = 0; skl.shield = false; };
   // 多球:讓場上的球數變成 n 顆(已經 >= n 就不變)。新球從「最高的那顆」出發,方向左右散開
   const splitBalls = n => {
     if (!launched) { pendingBalls = Math.max(pendingBalls, n); return; }
@@ -1290,9 +2593,10 @@ init().then(g => {
     const src = balls.reduce((a, b) => (b.y < a.y ? b : a), balls[0]);
     const sp = curSpd(), base = Math.atan2(src.vy, src.vx);
     for (let k = 0; balls.length < n; k++) {
-      let vx = sp * Math.cos(base + OFF[k % OFF.length]), vy = sp * Math.sin(base + OFF[k % OFF.length]);
+      const off = k < OFF.length ? OFF[k] : (Math.random() * 2 - 1) * 1.2;   // 前 6 顆固定角度,之後在 ±約 70° 內隨機散開
+      let vx = sp * Math.cos(base + off), vy = sp * Math.sin(base + off);
       if (Math.abs(vy) < 0.25 * sp) { vy = Math.sign(vy || 1) * 0.25 * sp; const m = Math.hypot(vx, vy); vx *= sp / m; vy *= sp / m; }
-      balls.push({ x: src.x, y: src.y, w: BS, h: BS, vx, vy, tr: [] });
+      balls.push({ x: src.x + (Math.random() - 0.5) * 6, y: src.y, w: BS, h: BS, vx, vy, tr: [] });
     }
   };
   const applySk = type => {
@@ -1302,7 +2606,8 @@ init().then(g => {
     else if (type === 3) skl.pierce = SK_TIME.pierce;
     else if (type === 4) skl.shield = true;
     else if (type === 5) { lives = Math.min(5, lives + 1); hud(); }
-    else if (type >= 6) splitBalls(type - 4);   // 6..10 -> 2..6 顆球
+    else if (type === 14) skl.homing = SK_TIME.homing;   // 導向球:15 秒內球會自己轉向最近的磚塊
+    else if (type >= 6) splitBalls(BALLS_OF[type]);   // 6..13 -> 2,3,4,5,6,10,20,30 顆球
     ring(paddle.x + paddle.w / 2, paddle.y, [c[0], c[1], c[2], 1], 130, 0.5);
     doFlash(c, 0.18);
     beep(660, 0.08, 'sine', 0.05); setTimeout(() => beep(990, 0.12, 'sine', 0.05), 70);
@@ -1358,7 +2663,7 @@ init().then(g => {
   let lastBeep = 0;
   const beep = (f, d = 0.06, type = 'square', vol = 0.04) => {
     if (muted) return;
-    if (gs > 4) { const nw = performance.now(); if (nw - lastBeep < 60) return; lastBeep = nw; }
+    if (gs > 4 || balls.length > 6) { const nw = performance.now(); if (nw - lastBeep < 60) return; lastBeep = nw; }
     try {
       ac = ac || new AudioContext();
       if (ac.state === 'suspended') ac.resume();
@@ -1456,6 +2761,24 @@ init().then(g => {
   addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { launch(); e.preventDefault(); } });
   const stepBall = (bl, h) => {
     if (!balls.includes(bl)) return;
+    if (skl.homing > 0 && bricks.length) {
+      // 導向球:鎖定最近的磚塊(每 0.12 秒或目標被打掉時重選),速度大小不變、方向以最大 10 rad/s 轉向目標
+      const nowH = performance.now(), cx = bl.x + BS / 2, cy = bl.y + BS / 2;
+      if (!bl.ht || bl.ht.gone || nowH - (bl.htT || 0) > 120) {
+        let best = null, bd = 1e18;
+        for (const b of bricks) { const dx = b.x + b.w / 2 - cx, dy = b.y + b.h / 2 - cy, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = b; } }
+        bl.ht = best; bl.htT = nowH;
+      }
+      if (bl.ht) {
+        const sp = Math.hypot(bl.vx, bl.vy) || 1, cur = Math.atan2(bl.vy, bl.vx);
+        const des = Math.atan2(bl.ht.y + bl.ht.h / 2 - cy, bl.ht.x + bl.ht.w / 2 - cx);
+        let df = des - cur;
+        while (df > Math.PI) df -= 2 * Math.PI;
+        while (df < -Math.PI) df += 2 * Math.PI;
+        const na = cur + Math.max(-10 * h, Math.min(10 * h, df));
+        bl.vx = sp * Math.cos(na); bl.vy = sp * Math.sin(na);
+      }
+    }
     bl.x += bl.vx * h;
     bl.y += bl.vy * h;
     if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); beep(220, 0.04); }
@@ -1487,6 +2810,7 @@ init().then(g => {
       } else {
         score += b.max * 10;
         bricks.splice(i, 1);
+        b.gone = true;
         burst(b);
         dying.push({ ...b, t0: performance.now() / 1000 });
         shake = Math.max(shake, 2.5);
@@ -1587,6 +2911,17 @@ init().then(g => {
     mkA(0.85, 1, 12, 5.5, { pr: P_JOGGER, mode: 'run' }),                        // 9 慢跑者
     mkA(0.40, 1, 18, 9.0, { animal: true, runK: 2.8, dashD: [150, 280] }),        // 10 小狗
   ];
+  // 人行道上的額外角色(act 20~25):2 位慢跑者、2 位溜滑板、2 位騎腳踏車
+  const P_RIDER = { walk: 0.65, run: 0.35, stop: 0 };        // 騎車:一般騎 / 衝刺,不停車
+  const P_SKATER = { walk: 0.45, run: 0.35, stop: 0.20 };    // 滑板:蹬地慢滑 / 快滑 / 站著滑行到停
+  const xactors = [
+    mkA(0.05, 1, 12, 5.0, { pr: P_JOGGER, mode: 'run' }),     // 20 慢跑者
+    mkA(0.55, -1, 11, 5.0, { pr: P_JOGGER, mode: 'run' }),    // 21 慢跑者(反向)
+    mkA(0.15, 1, 20, 4.5, { pr: P_SKATER, runK: 2.2 }),       // 22 溜滑板
+    mkA(0.70, -1, 18, 4.5, { pr: P_SKATER, runK: 2.2 }),      // 23 溜滑板(反向)
+    mkA(0.40, 1, 26, 5.0, { pr: P_RIDER, runK: 2.4 }),        // 24 騎腳踏車
+    mkA(0.90, -1, 24, 5.0, { pr: P_RIDER, runK: 2.4 }),       // 25 騎腳踏車(反向)
+  ];
   const mkCar = (ph, dir) => ({ x: laneX(ph, dir), dir, v: rnd(40, 100), tgt: rnd(30, 120), tm: rnd(2, 8) });
   const cars = [mkCar(0.55, -1), mkCar(0.15, -1), mkCar(0.12, 1), mkCar(0.62, 1)];   // act 11..14;同一車道兩台
   // Tesla Roadster:近車道(往右)上跑得比其他車快的紅色跑車。追上前車(距離 < 130 px)時用火箭推進器衝刺、飛起來越過去再落地
@@ -1635,10 +2970,10 @@ init().then(g => {
     actU.set([R.s, R.al, R.smoke, R.lg], 17 * 4);
     actU.set([R.arm, 0, 0, 0], 18 * 4);
   };
-  const actU = new Float32Array(80);
+  const actU = new Float32Array(104);
   const wrapX = a => { if (a.dir > 0 && a.x > 880) a.x -= 960; else if (a.dir < 0 && a.x < -80) a.x += 960; };
   const stepActors = dt => {
-    for (const a of actors) {
+    for (const a of [...actors, ...xactors]) {
       if (a.follow !== undefined) continue;
       if (a.mode === 'dash') { if (a.left <= 0) a.tm = 0; } else a.tm -= dt;   // 衝刺:跑完指定距離才結束
       if (a.tm <= 0) {
@@ -1646,7 +2981,7 @@ init().then(g => {
         if (a.mode === 'dash') { a.left = rnd(a.dashD[0], a.dashD[1]); a.tm = 1; }
         else { const d = (a.animal ? DUR : DUR_P)[a.mode]; a.tm = rnd(d[0], d[1]); }
       }
-      const runK = a.animal ? a.runK : (a.pr === P_JOGGER ? 2.5 : 2.4);
+      const runK = a.runK ?? (a.pr === P_JOGGER ? 2.5 : 2.4);
       let ts = a.walk, tr = 1, ta = 1, tRun = 0;
       if (a.mode === 'run') { ts = a.walk * runK; tr = a.animal ? 2.6 : 2.0; ta = 1.4; tRun = 1; }
       else if (a.mode === 'stop') { ts = 0; tr = 0.25; ta = 0; }
@@ -1699,6 +3034,7 @@ init().then(g => {
       actU.set([r.x, r.lift, r.tilt, r.fl], (ri === 0 ? 15 : 19) * 4);
     }
     actors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.animal ? 0 : a.run], i * 4); });
+    xactors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.run], (20 + i) * 4); });
     cars.forEach((c, i) => { actU[(11 + i) * 4] = c.x; });
     stepRocket(dt);
   };
@@ -1773,7 +3109,7 @@ init().then(g => {
     // 技能計時、板子寬度漸變、掉落膠囊
     if (!paused) {
       if (launched) {
-        skl.wide = Math.max(0, skl.wide - sdt); skl.pierce = Math.max(0, skl.pierce - sdt);
+        skl.wide = Math.max(0, skl.wide - sdt); skl.pierce = Math.max(0, skl.pierce - sdt); skl.homing = Math.max(0, skl.homing - sdt);
         if (skl.slow > 0) { skl.slow -= sdt; if (skl.slow <= 0) { skl.slow = 0; balls.forEach(b => { b.vx /= SLOW; b.vy /= SLOW; }); } }
       }
       const tw = skl.wide > 0 ? PADDLE_WIDE : PADDLE_W;
@@ -1840,7 +3176,7 @@ init().then(g => {
     scene.push(...drawn, pd);
 
     const pulse = 0.5 + 0.5 * Math.sin(t * 6);
-    balls.forEach(bb => (bb.tr || []).forEach((p, i, arr) => { const k = (i + 1) / arr.length; scene.push({ x: p.x - 16 * k, y: p.y - 16 * k, w: 32 * k, h: 32 * k, color: skl.pierce > 0 ? [1, 0.55, 0.2, 0.4 * k] : [0.45, 0.65, 1, 0.3 * k], kind: 3 }); }));
+    balls.forEach(bb => (bb.tr || []).forEach((p, i, arr) => { const k = (i + 1) / arr.length; scene.push({ x: p.x - 16 * k, y: p.y - 16 * k, w: 32 * k, h: 32 * k, color: skl.pierce > 0 ? [1, 0.55, 0.2, 0.4 * k] : skl.homing > 0 ? [1, 0.2, 0.45, 0.4 * k] : [0.45, 0.65, 1, 0.3 * k], kind: 3 }); }));
     if (paddle.hit > 0.01) scene.push({ x: pd.x - 30, y: pd.y - 26, w: pd.w + 60, h: 60, color: [0.6, 0.8, 1, paddle.hit * 0.5], kind: 3 });
     const bs = launched ? BS : BS * (1 + 0.14 * pulse);
     balls.forEach(b => {
@@ -1866,7 +3202,7 @@ init().then(g => {
       scene.push({ x: 0, y: H - 8, w: W, h: 3, color: [0.55, 1, 0.65, 0.9], kind: 2 });
     }
     let sy = H - 30;
-    [[1, 'wide'], [2, 'slow'], [3, 'pierce']].forEach(([ty, key]) => {
+    [[1, 'wide'], [2, 'slow'], [3, 'pierce'], [14, 'homing']].forEach(([ty, key]) => {
       if (skl[key] <= 0) return;
       const c = SK_COL[ty];
       scene.push({ x: 10, y: sy, w: 34, h: 18, color: [1, 1, 1, 1], kind: 7, sh: ty });
@@ -1884,7 +3220,14 @@ init().then(g => {
   requestAnimationFrame(frame);
   buildBricks();
   hud();
-  g.device.lost.then(i => setStatus('GPU device lost: ' + i.message, 'err'));
+  if (g.api === 'webgpu') g.device.lost.then(i => {
+    if (i.reason === 'destroyed') return;
+    // WebGPU died mid-game: reload once with WebGL 2 forced
+    setStatus('GPU device lost: ' + i.message + ' - switching to WebGL…', 'err');
+    const u = new URL(location.href);
+    u.searchParams.set('renderer', 'webgl');
+    setTimeout(() => location.replace(u), 600);
+  });
 }).catch(e => setStatus(e.message, 'err'));
 </script>
 </body>
