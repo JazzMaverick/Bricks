@@ -724,8 +724,7 @@ fn skCol(k: i32) -> vec3f {
   if (k == 11) { return vec3f(1.00, 0.76, 0.20); }
   if (k == 12) { return vec3f(0.92, 0.42, 1.00); }
   if (k == 13) { return vec3f(0.95, 0.97, 1.00); }
-  if (k == 14) { return vec3f(1.00, 0.15, 0.40); }
-  if (k == 15) { return vec3f(0.55, 0.45, 1.00); }
+  if (k == 14) { return vec3f(0.55, 0.45, 1.00); }
   return vec3f(1.00, 0.40, 0.65);
 }
 // seven-segment digit (bits: 1 top, 2 upper right, 4 lower right, 8 bottom, 16 lower left, 32 upper left, 64 middle), p in digit units
@@ -770,22 +769,12 @@ fn skSym(k: i32, p: vec2f) -> f32 {
     d = min(d, sdSeg(p, vec2f(-0.55, 0.3), vec2f(0.55, 0.3), r));
     return d;
   }
-  if (k == 15) {
-    // one-shot homing: arrow flying into a brick
+  if (k == 14) {
+    // homing (until the first brick hit): arrow flying into a brick
     var d = sdSeg(p, vec2f(-0.85, -0.85), vec2f(-0.15, -0.15), 0.1);
     d = min(d, sdSeg(p, vec2f(-0.15, -0.15), vec2f(-0.6, -0.15), 0.1));
     d = min(d, sdSeg(p, vec2f(-0.15, -0.15), vec2f(-0.15, -0.6), 0.1));
     d = min(d, sdBox(p, vec2f(0.45, 0.45), vec2f(0.38, 0.3)));
-    return d;
-  }
-  if (k == 14) {
-    // homing: target reticle (ring + centre dot + four ticks)
-    var d = abs(length(p) - 0.5) - 0.09;
-    d = min(d, length(p) - 0.13);
-    d = min(d, sdSeg(p, vec2f(-0.85, 0.0), vec2f(-0.3, 0.0), 0.09));
-    d = min(d, sdSeg(p, vec2f(0.3, 0.0), vec2f(0.85, 0.0), 0.09));
-    d = min(d, sdSeg(p, vec2f(0.0, -0.85), vec2f(0.0, -0.3), 0.09));
-    d = min(d, sdSeg(p, vec2f(0.0, 0.3), vec2f(0.0, 0.85), 0.09));
     return d;
   }
   if (k >= 11) {
@@ -1837,9 +1826,6 @@ vec3 skCol(int k) {
     return vec3(0.95, 0.97, 1.00);
   }
   if ((k == 14)) {
-    return vec3(1.00, 0.15, 0.40);
-  }
-  if ((k == 15)) {
     return vec3(0.55, 0.45, 1.00);
   }
   return vec3(1.00, 0.40, 0.65);
@@ -1884,20 +1870,11 @@ float skSym(int k, vec2 p) {
     d = min(d, sdSeg(p, vec2((-0.55), 0.3), vec2(0.55, 0.3), r));
     return d;
   }
-  if ((k == 15)) {
+  if ((k == 14)) {
     float d = sdSeg(p, vec2((-0.85), (-0.85)), vec2((-0.15), (-0.15)), 0.1);
     d = min(d, sdSeg(p, vec2((-0.15), (-0.15)), vec2((-0.6), (-0.15)), 0.1));
     d = min(d, sdSeg(p, vec2((-0.15), (-0.15)), vec2((-0.15), (-0.6)), 0.1));
     d = min(d, sdBox(p, vec2(0.45, 0.45), vec2(0.38, 0.3)));
-    return d;
-  }
-  if ((k == 14)) {
-    float d = (abs((length(p) - 0.5)) - 0.09);
-    d = min(d, (length(p) - 0.13));
-    d = min(d, sdSeg(p, vec2((-0.85), 0.0), vec2((-0.3), 0.0), 0.09));
-    d = min(d, sdSeg(p, vec2(0.3, 0.0), vec2(0.85, 0.0), 0.09));
-    d = min(d, sdSeg(p, vec2(0.0, (-0.85)), vec2(0.0, (-0.3)), 0.09));
-    d = min(d, sdSeg(p, vec2(0.0, 0.3), vec2(0.0, 0.85), 0.09));
     return d;
   }
   if ((k >= 11)) {
@@ -2508,7 +2485,7 @@ init().then(g => {
     // 特殊方塊:約 10%(至少 6 塊),打壞後掉落技能膠囊
     const idx = bricks.map((_, i) => i);
     const nsp = Math.min(idx.length, Math.max(COLS < 15 ? 3 : 6, Math.round(idx.length * 0.10)));
-    const POOL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const POOL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14];
     for (let i = 0; i < nsp; i++) {
       const j = i + Math.floor(Math.random() * (idx.length - i));
       [idx[i], idx[j]] = [idx[j], idx[i]];
@@ -2541,7 +2518,7 @@ init().then(g => {
     SPEED = Math.min(420 + (level - 1) * 25, 700);
     buildBricks();
     cleared = false;
-    drops.length = 0; collapseBalls();
+    drops.length = 0; collapseBalls(); resetSk();   // 換關:所有特殊功能(含場上膠囊、多餘的球)全部清除
     hud();
   };
   const aiBtn = document.getElementById('ai');
@@ -2597,14 +2574,14 @@ init().then(g => {
   // 階段 7:拋光(粒子、音效、M 靜音)
   const parts = [];
   // ---- 特殊方塊技能 ----
-  const SK_COL = [null, [0.30, 0.90, 1.00], [0.75, 0.55, 1.00], [1.00, 0.55, 0.20], [0.40, 1.00, 0.50], [1.00, 0.40, 0.65], [1.00, 0.92, 0.30], [0.60, 0.95, 0.20], [0.30, 0.60, 1.00], [0.20, 0.95, 0.85], [1.00, 0.30, 0.30], [1.00, 0.76, 0.20], [0.92, 0.42, 1.00], [0.95, 0.97, 1.00], [1.00, 0.15, 0.40], [0.55, 0.45, 1.00]];
-  const SK_TIME = { wide: 15, slow: 10, pierce: 6, homing: 15 };   // 遊戲秒數
-  const skl = { wide: 0, slow: 0, pierce: 0, homing: 0, shield: false };
+  const SK_COL = [null, [0.30, 0.90, 1.00], [0.75, 0.55, 1.00], [1.00, 0.55, 0.20], [0.40, 1.00, 0.50], [1.00, 0.40, 0.65], [1.00, 0.92, 0.30], [0.60, 0.95, 0.20], [0.30, 0.60, 1.00], [0.20, 0.95, 0.85], [1.00, 0.30, 0.30], [1.00, 0.76, 0.20], [0.92, 0.42, 1.00], [0.95, 0.97, 1.00], [0.55, 0.45, 1.00]];
+  const SK_TIME = { wide: 15, slow: 10, pierce: 6 };   // 遊戲秒數
+  const skl = { wide: 0, slow: 0, pierce: 0, shield: false };
   const drops = [];
   const SLOW = 0.7, PADDLE_W = 110, PADDLE_WIDE = 180;
   const BALLS_OF = { 6: 2, 7: 3, 8: 4, 9: 5, 10: 6, 11: 10, 12: 20, 13: 30 };   // 技能編號 -> 球數
   const curSpd = () => SPEED * (skl.slow > 0 ? SLOW : 1);
-  const resetSk = () => { skl.wide = skl.slow = skl.pierce = skl.homing = 0; skl.shield = false; balls.forEach(b => { b.once = false; }); };
+  const resetSk = () => { skl.wide = skl.slow = skl.pierce = 0; skl.shield = false; balls.forEach(b => { b.once = false; }); };
   // 多球:讓場上的球數變成 n 顆(已經 >= n 就不變)。新球從「最高的那顆」出發,方向左右散開
   const splitBalls = n => {
     if (!launched) { pendingBalls = Math.max(pendingBalls, n); return; }
@@ -2625,8 +2602,7 @@ init().then(g => {
     else if (type === 3) skl.pierce = SK_TIME.pierce;
     else if (type === 4) skl.shield = true;
     else if (type === 5) { lives = Math.min(5, lives + 1); hud(); }
-    else if (type === 15) balls.forEach(b => { b.once = true; });   // 一次性導向:每顆球打到第一塊磚前都會自己轉向最近的磚塊
-    else if (type === 14) skl.homing = SK_TIME.homing;   // 導向球:15 秒內球會自己轉向最近的磚塊
+    else if (type === 14) balls.forEach(b => { b.once = true; });   // 導向(不計時):每顆球在打到第一塊磚之前都會自己轉向最近的磚塊
     else if (type >= 6) splitBalls(BALLS_OF[type]);   // 6..13 -> 2,3,4,5,6,10,20,30 顆球
     ring(paddle.x + paddle.w / 2, paddle.y, [c[0], c[1], c[2], 1], 130, 0.5);
     doFlash(c, 0.18);
@@ -2781,8 +2757,8 @@ init().then(g => {
   addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { launch(); e.preventDefault(); } });
   const stepBall = (bl, h) => {
     if (!balls.includes(bl)) return;
-    if ((skl.homing > 0 || bl.once) && bricks.length) {
-      // 導向球:鎖定最近的磚塊(每 0.12 秒或目標被打掉時重選),速度大小不變、方向以最大 10 rad/s 轉向目標
+    if (bl.once && bricks.length) {
+      // 導向:鎖定最近的磚塊(每 0.12 秒或目標被打掉時重選),速度大小不變、方向以最大 10 rad/s 轉向目標;擊中磚塊後 once 旗標清掉
       const nowH = performance.now(), cx = bl.x + BS / 2, cy = bl.y + BS / 2;
       if (!bl.ht || bl.ht.gone || nowH - (bl.htT || 0) > 120) {
         let best = null, bd = 1e18;
@@ -2868,7 +2844,7 @@ init().then(g => {
     }
     if (anyHit) {
       bl.once = false;   // 一次性導向在擊中磚塊後結束
-      if (launched && !bricks.length) { launched = false; if (level >= MAX_LEVEL) over = true; else cleared = true; collapseBalls(); beep(660, 0.1); setTimeout(() => beep(880, 0.18), 120); }
+      if (launched && !bricks.length) { launched = false; if (level >= MAX_LEVEL) over = true; else cleared = true; collapseBalls(); resetSk(); beep(660, 0.1); setTimeout(() => beep(880, 0.18), 120); }
       hud();
     }
     // 護盾:球掉到底部時彈回一次
@@ -3130,7 +3106,7 @@ init().then(g => {
     // 技能計時、板子寬度漸變、掉落膠囊
     if (!paused) {
       if (launched) {
-        skl.wide = Math.max(0, skl.wide - sdt); skl.pierce = Math.max(0, skl.pierce - sdt); skl.homing = Math.max(0, skl.homing - sdt);
+        skl.wide = Math.max(0, skl.wide - sdt); skl.pierce = Math.max(0, skl.pierce - sdt);
         if (skl.slow > 0) { skl.slow -= sdt; if (skl.slow <= 0) { skl.slow = 0; balls.forEach(b => { b.vx /= SLOW; b.vy /= SLOW; }); } }
       }
       const tw = skl.wide > 0 ? PADDLE_WIDE : PADDLE_W;
@@ -3197,7 +3173,7 @@ init().then(g => {
     scene.push(...drawn, pd);
 
     const pulse = 0.5 + 0.5 * Math.sin(t * 6);
-    balls.forEach(bb => (bb.tr || []).forEach((p, i, arr) => { const k = (i + 1) / arr.length; scene.push({ x: p.x - 16 * k, y: p.y - 16 * k, w: 32 * k, h: 32 * k, color: skl.pierce > 0 ? [1, 0.55, 0.2, 0.4 * k] : (skl.homing > 0 || bb.once) ? [1, 0.2, 0.45, 0.4 * k] : [0.45, 0.65, 1, 0.3 * k], kind: 3 }); }));
+    balls.forEach(bb => (bb.tr || []).forEach((p, i, arr) => { const k = (i + 1) / arr.length; scene.push({ x: p.x - 16 * k, y: p.y - 16 * k, w: 32 * k, h: 32 * k, color: skl.pierce > 0 ? [1, 0.55, 0.2, 0.4 * k] : bb.once ? [1, 0.2, 0.45, 0.4 * k] : [0.45, 0.65, 1, 0.3 * k], kind: 3 }); }));
     if (paddle.hit > 0.01) scene.push({ x: pd.x - 30, y: pd.y - 26, w: pd.w + 60, h: 60, color: [0.6, 0.8, 1, paddle.hit * 0.5], kind: 3 });
     const bs = launched ? BS : BS * (1 + 0.14 * pulse);
     balls.forEach(b => {
@@ -3223,7 +3199,7 @@ init().then(g => {
       scene.push({ x: 0, y: H - 8, w: W, h: 3, color: [0.55, 1, 0.65, 0.9], kind: 2 });
     }
     let sy = H - 30;
-    [[1, 'wide'], [2, 'slow'], [3, 'pierce'], [14, 'homing']].forEach(([ty, key]) => {
+    [[1, 'wide'], [2, 'slow'], [3, 'pierce']].forEach(([ty, key]) => {
       if (skl[key] <= 0) return;
       const c = SK_COL[ty];
       scene.push({ x: 10, y: sy, w: 34, h: 18, color: [1, 1, 1, 1], kind: 7, sh: ty });
