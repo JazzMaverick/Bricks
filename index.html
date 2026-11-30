@@ -1,0 +1,1891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Breakout · 3D Lighting</title>
+<style>
+:root{--bg:#000;--fg:#e8e8e8;--dim:#8a8a8a;--ok:#4ade80;--err:#f87171;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000;--fg:#e8e8e8}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,"Noto Sans TC","PingFang TC",sans-serif}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px;box-sizing:border-box}
+#main{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
+#w{position:relative;container-type:inline-size;width:min(100%,calc((100vh - 40px)*4/3));width:min(100%,calc((100dvh - 40px)*4/3))}
+canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1px solid #222;display:block}
+/* 全螢幕 */
+#main:fullscreen{justify-content:center;height:100%;padding:0;background:var(--bg)}
+#main:fullscreen #w{width:min(100vw,calc(100vh*4/3))}
+#main:-webkit-full-screen{justify-content:center;height:100%;padding:0;background:var(--bg)}
+#main:-webkit-full-screen #w{width:min(100vw,calc(100vh*4/3))}
+/* 遊戲狀態:畫面右上角 */
+#s{position:absolute;top:1.2cqw;right:1.2cqw;max-width:62%;display:flex;align-items:center;gap:.8em;padding:.25em .7em;border-radius:999px;font-size:clamp(9px,1.5cqw,13px);line-height:1.3;text-align:right;color:#d6dbe6;background:rgba(8,12,22,.5);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);text-shadow:0 1px 0 #000;pointer-events:none;z-index:2}
+#s.ok{color:#86efac}#s.err{color:#fca5a5}
+#s .st{display:inline-flex;align-items:center;gap:.3em;font-weight:600;font-variant-numeric:tabular-nums}
+#s .st svg{width:1.15em;height:1.15em;fill:currentColor;flex:none}
+#s .lv svg{color:#7db4ff}#s .sc svg{color:#fcd34d}#s .hp svg{color:#fb7185}
+/* 3D 按鈕:上亮下暗的漸層 + 底部厚度 + 投影,按下時往下壓 */
+.b3{--c1:#3a4458;--c2:#1c2230;--edge:#0b0e15;position:relative;cursor:pointer;color:#f1f4fa;font:inherit;font-weight:600;font-size:clamp(12px,2.1cqw,16px);letter-spacing:.03em;padding:.6em 1em;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:linear-gradient(180deg,var(--c1),var(--c2));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,0,0,.25),0 5px 0 var(--edge),0 9px 14px rgba(0,0,0,.55);text-shadow:0 1px 0 rgba(0,0,0,.6);transform:translateY(0);transition:transform .08s,box-shadow .08s,filter .15s;-webkit-tap-highlight-color:transparent}
+.b3:hover{filter:brightness(1.12)}
+.b3:active{transform:translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -1px 0 rgba(0,0,0,.25),0 1px 0 var(--edge),0 3px 6px rgba(0,0,0,.5)}
+.b3:focus-visible{outline:2px solid var(--ok);outline-offset:3px}
+.b3.on{--c1:#34d27a;--c2:#13803f;--edge:#07431f}
+.b3.primary{--c1:#5aa2ff;--c2:#2558c9;--edge:#122d6e}
+/* 右下角:設定 */
+#corner{position:absolute;right:1.6cqw;bottom:2.2cqw;display:flex;gap:1.4cqw;z-index:2}
+#corner .b3{width:clamp(34px,6.4cqw,52px);height:clamp(34px,6.4cqw,52px);padding:0;display:grid;place-items:center;border-radius:50%;opacity:.88}
+#corner .b3 svg{width:55%;height:55%;fill:currentColor;filter:drop-shadow(0 1px 0 rgba(0,0,0,.6))}
+#gear svg{transition:transform .4s}
+#gear:hover svg{transform:rotate(60deg)}
+/* 設定畫面 */
+#menu{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;background:rgba(2,4,10,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);perspective:900px}
+#menu[hidden]{display:none}
+#w.menu #o{opacity:0}
+.panel{width:min(86cqw,520px);max-height:92%;overflow:auto;box-sizing:border-box;padding:3cqw 3.4cqw 3.4cqw;border-radius:18px;background:linear-gradient(160deg,rgba(40,48,66,.96),rgba(16,20,30,.96));border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 18px 40px rgba(0,0,0,.6);animation:pin .35s cubic-bezier(.2,1.3,.4,1) both;transform-origin:50% 0}
+@keyframes pin{from{opacity:0;transform:rotateX(-28deg) translateY(-16px) scale(.92)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.panel{animation:none}}
+.panel h2{margin:0 0 2.4cqw;font-size:clamp(18px,3.6cqw,28px);letter-spacing:.12em;text-align:center;text-shadow:0 2px 0 #000,0 0 18px rgba(120,170,255,.55)}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:1.6cqw 1.6cqw;margin-bottom:2.6cqw}
+.grp{display:grid;grid-template-columns:4.5em repeat(var(--n),1fr);gap:1.4cqw;align-items:center;margin-bottom:2.6cqw;font-size:clamp(12px,2.1cqw,16px);color:#aeb7c8}
+.grp .b3{padding:.55em .2em}
+.panel .wide{display:block;width:100%;margin-top:.8cqw;padding:.75em 1em;font-size:clamp(14px,2.5cqw,19px)}
+#o{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.bn{text-align:center;animation:pop .45s cubic-bezier(.2,1.4,.4,1) both}
+.bn.fade{animation:pop .45s cubic-bezier(.2,1.4,.4,1) both,out .5s ease 1.3s forwards}
+.bn b{display:block;font-size:min(9vw,52px);letter-spacing:.06em;text-shadow:0 0 24px rgba(120,170,255,.8),0 2px 0 #000}
+.bn span{display:block;margin-top:8px;font-size:min(4vw,18px);color:#b8c4e0;text-shadow:0 1px 0 #000}
+/* 英文 3D 立體字(關卡開始 / 過關橫幅):疊多層斜向陰影做出厚度,再加傾斜透視與落影。預設藍色厚度,.gold 為金色 */
+.bn.e3 b,.bn.e3 span{font-family:"Arial Black","Helvetica Neue",Impact,Arial,sans-serif;font-weight:900;font-style:italic;text-transform:uppercase;color:#eaf3ff}
+.bn.e3 b{font-size:min(8.5vw,48px);letter-spacing:.07em;transform:perspective(520px) rotateX(16deg);text-shadow:1px 1px 0 #4f8ff7,2px 2px 0 #3f7be8,3px 3px 0 #2f68d6,4px 4px 0 #2558c0,5px 5px 0 #1f4aa6,6px 6px 0 #193d8c,7px 7px 0 #143274,8px 8px 0 #0f285c,10px 14px 16px rgba(0,0,0,.6),0 0 30px rgba(110,170,255,.55)}
+.bn.e3 span{margin-top:14px;font-size:min(4.2vw,19px);letter-spacing:.14em;text-shadow:1px 1px 0 #3f7be8,2px 2px 0 #2558c0,3px 3px 0 #193d8c,4px 4px 0 #0f285c,5px 8px 8px rgba(0,0,0,.55)}
+.bn.e3.gold b,.bn.e3.gold span{color:#fff3c4}
+.bn.e3.gold b{text-shadow:1px 1px 0 #fbbf24,2px 2px 0 #f5a912,3px 3px 0 #e8970c,4px 4px 0 #d28508,5px 5px 0 #b97306,6px 6px 0 #9c6005,7px 7px 0 #7e4e04,8px 8px 0 #613c03,10px 14px 16px rgba(0,0,0,.6),0 0 30px rgba(255,190,80,.55)}
+.bn.e3.gold span{text-shadow:1px 1px 0 #f5a912,2px 2px 0 #d28508,3px 3px 0 #9c6005,4px 4px 0 #613c03,5px 8px 8px rgba(0,0,0,.55)}
+@keyframes pop{from{opacity:0;transform:scale(.6) translateY(14px)}to{opacity:1;transform:none}}
+@keyframes out{to{opacity:0;transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.bn{animation:none}.bn.fade{animation:out .01s 1.5s forwards}}
+</style>
+</head>
+<body>
+<div id="main">
+<div id="w"><canvas id="c" width="1600" height="1200"></canvas><div id="o"></div>
+  <div id="s">Loading…</div>
+  <div id="corner">
+    <button id="gear" class="b3" type="button" aria-label="Settings" title="Settings (Esc)" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+  </div>
+  <div id="menu" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+    <div class="panel">
+      <h2>SETTINGS</h2>
+      <div class="row">
+        <button id="ai" class="b3 on" type="button" aria-pressed="true">AI: On</button>
+        <button id="mu" class="b3 on" type="button" aria-pressed="true">Music: On</button>
+        <button id="fs" class="b3" type="button">Fullscreen</button>
+      </div>
+      <div class="grp" id="gsp" style="--n:4"><span>Speed</span><button class="b3 on" type="button" data-v="1">x1</button><button class="b3" type="button" data-v="2">x2</button><button class="b3" type="button" data-v="4">x4</button><button class="b3" type="button" data-v="8">x8</button></div>
+      <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
+      <button id="close" class="b3 primary wide" type="button">Resume</button>
+    </div>
+  </div>
+</div>
+</div>
+<script>
+const W = 800, H = 600;
+const PAD_X = 84, PAD_Y = 518;   // launch pad: rocket base x / deck-top y in screen px (left side of the scenery)
+const statusEl = document.getElementById('s');
+const setStatus = (t, c) => { statusEl.textContent = t; statusEl.className = c || ''; };
+
+const SHADER = /* wgsl */`
+struct Inst { pos: vec2f, size: vec2f, color: vec4f, params: vec4f };
+struct U { light: vec2f, time: f32, pad: f32, wx: vec4f, act: array<vec4f, 20> };  // wx = rain, snow, fog intensities; act = background actors (x, leg phase, leg swing, run blend); 15 = near-lane Roadster, 16..18 = Falcon Heavy + pad arms, 19 = far-lane Roadster
+@group(0) @binding(0) var<storage, read> insts: array<Inst>;
+@group(0) @binding(1) var<uniform> u: U;
+struct VOut { @builtin(position) p: vec4f, @location(0) c: vec4f, @location(1) uv: vec2f, @location(2) wp: vec2f, @location(3) k: vec4f, @location(4) sz: vec2f };
+
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  var q = array<vec2f, 6>(vec2f(0,0), vec2f(1,0), vec2f(0,1), vec2f(0,1), vec2f(1,0), vec2f(1,1));
+  let i = insts[ii];
+  let w = i.pos + q[vi] * i.size;
+  var o: VOut;
+  o.p = vec4f(w.x / ${W / 2}.0 - 1.0, 1.0 - w.y / ${H / 2}.0, 0.0, 1.0);
+  o.c = i.color;
+  o.uv = q[vi];
+  o.wp = w;
+  o.k = i.params;
+  o.sz = i.size;
+  return o;
+}
+// Blinn-Phong: moving point light (the ball) + fixed key light from the top-left
+fn lit(n: vec3f, wp: vec2f, base: vec3f, shin: f32, sp: f32, lp: vec2f, lamt: f32) -> vec3f {
+  var L = vec3f(lp, 35.0) - vec3f(wp, 0.0);
+  let d = length(L);
+  L = L / d;
+  let att = 1.0 / (1.0 + d * d / 2500.0);
+  let H = normalize(L + vec3f(0.0, 0.0, 1.0));
+  let diff = max(dot(n, L), 0.0) * att * 2.2 * lamt;
+  let spec = pow(max(dot(n, H), 0.0), shin) * att * 3.0 * sp * lamt;
+  let K = normalize(vec3f(-0.45, -0.6, 0.65));
+  let kd = max(dot(n, K), 0.0) * 0.45;
+  let ks = pow(max(dot(n, normalize(K + vec3f(0.0, 0.0, 1.0))), 0.0), shin) * 0.25 * sp;
+  return base * (0.22 + kd) + base * vec3f(1.0, 0.96, 0.88) * diff + vec3f(1.0, 0.95, 0.85) * (spec + ks);
+}
+
+fn hash2(q: vec2f) -> f32 {
+  var p3 = fract(vec3f(q.x, q.y, q.x) * 0.1031);
+  p3 = p3 + dot(p3, vec3f(p3.y, p3.z, p3.x) + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+fn hash1(x: f32) -> f32 {
+  var p = fract(x * 0.1031);
+  p = p * (p + 33.33);
+  p = p * (p + p);
+  return fract(p);
+}
+fn vnoise(x: f32) -> f32 {
+  let i = floor(x);
+  let f = fract(x);
+  let s = f * f * (3.0 - 2.0 * f);
+  return mix(hash1(i), hash1(i + 1.0), s);
+}
+fn noise2(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let s = f * f * (3.0 - 2.0 * f);
+  let a = hash2(i);
+  let b = hash2(i + vec2f(1.0, 0.0));
+  let c = hash2(i + vec2f(0.0, 1.0));
+  let d = hash2(i + vec2f(1.0, 1.0));
+  return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+fn ridge(x: f32, seed: f32) -> f32 {
+  return 0.55 * vnoise(x + seed) + 0.30 * vnoise(x * 2.3 + seed * 1.7) + 0.15 * vnoise(x * 5.1 + seed * 2.9);
+}
+// one mountain range: returns (coverage, depth below the ridge line, slope for fake lighting)
+fn mtn(x: f32, y: f32, base: f32, amp: f32, freq: f32, seed: f32, scroll: f32, trees: f32) -> vec3f {
+  let xs = x * freq + scroll;
+  var top = base - amp * ridge(xs, seed);
+  if (trees > 0.0) {
+    let tx = xs * 9.0;
+    let tri = 1.0 - abs(fract(tx) * 2.0 - 1.0);
+    top = top - trees * tri * (0.4 + 0.6 * hash1(floor(tx)));
+  }
+  let slope = ridge(xs + 0.04, seed) - ridge(xs - 0.04, seed);
+  return vec3f(smoothstep(0.0, 0.003, y - top), y - top, slope);
+}
+
+fn fbm(p: vec2f) -> f32 {
+  return 0.5 * noise2(p) + 0.25 * noise2(p * 2.03 + vec2f(5.2, 1.3)) + 0.125 * noise2(p * 4.1 + vec2f(9.1, 3.7));
+}
+fn sdBox(p: vec2f, c: vec2f, h: vec2f) -> f32 {
+  let d = abs(p - c) - h;
+  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
+}
+fn sdRBox(p: vec2f, c: vec2f, h: vec2f, r: f32) -> f32 {
+  return sdBox(p, c, h - vec2f(r)) - r;
+}
+fn sdSeg(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
+  let pa = p - a;
+  let ba = b - a;
+  let k = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * k) - r;
+}
+fn cov(d: f32) -> f32 {
+  return 1.0 - smoothstep(-0.6, 0.6, d);
+}
+// x position of something moving across the 800px screen and wrapping around (period 960 incl. margins)
+fn lane(t: f32, speed: f32, ph: f32, dir: f32) -> f32 {
+  let f = fract(t * speed / 960.0 + ph) * 960.0;
+  return select(880.0 - f, f - 80.0, dir > 0.0);
+}
+fn smin(a: f32, b: f32, k: f32) -> f32 {
+  let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+// one puffy cumulus cloud drifting across the sky: rounded lobes on a flat base, lit from above, soft edges
+fn cloudObj(col: vec3f, p: vec2f, cx: f32, cy: f32, s: f32, seed: f32, gl: f32, op: f32) -> vec3f {
+  let q = (p - vec2f(cx, cy)) / s;
+  if (abs(q.x) > 100.0 || q.y < -70.0 || q.y > 30.0) { return col; }
+  var d = length(q - vec2f(-42.0, 0.0)) - 20.0;
+  d = smin(d, length(q - vec2f(-18.0, -16.0)) - 27.0, 8.0);
+  d = smin(d, length(q - vec2f(12.0, -24.0)) - 32.0 - 4.0 * hash1(seed), 8.0);
+  d = smin(d, length(q - vec2f(42.0, -8.0)) - 23.0, 8.0);
+  d = smin(d, length(q - vec2f(64.0, 4.0)) - 14.0, 6.0);
+  d = smin(d, sdRBox(q, vec2f(10.0, 7.0), vec2f(64.0, 9.0), 9.0), 10.0);
+  d = d + (noise2(q * 0.09 + vec2f(seed * 7.3, seed)) - 0.5) * 9.0;
+  let a = (1.0 - smoothstep(-5.0, 3.0, d)) * op;
+  if (a <= 0.0) { return col; }
+  let lit = smoothstep(18.0, -40.0, q.y) * 0.75 + 0.25 * clamp(-d / 18.0, 0.0, 1.0);
+  let hi = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.70, 0.72, 0.78), gl * 0.85);
+  let lo = mix(vec3f(0.70, 0.76, 0.87), vec3f(0.38, 0.41, 0.48), gl);
+  var cc = mix(lo, hi, clamp(lit, 0.0, 1.0));
+  cc = cc * (0.94 + 0.10 * fbm(q * 0.06 + vec2f(seed * 3.1, 0.0)));
+  return mix(col, cc, a);
+}
+// wrap a slow cloud across a wide period so big clouds slide fully off-screen before coming back
+fn cloudX(t: f32, speed: f32, ph: f32) -> f32 {
+  return 1000.0 - fract(t * speed / 1300.0 + ph) * 1300.0;
+}
+fn pineD(q: vec2f) -> f32 {
+  var d = 1000.0;
+  for (var i = 0; i < 3; i = i + 1) {
+    let fi = f32(i);
+    let ya = -36.0 + fi * 8.0;
+    let yb = ya + 14.0 + fi * 2.0;
+    let hw = 6.0 + fi * 2.5;
+    let tt = clamp((q.y - ya) / (yb - ya), 0.0, 1.0);
+    let dx = abs(q.x) - hw * tt;
+    let dy = max(ya - q.y, q.y - yb);
+    d = min(d, max(dx * 0.9, dy));
+  }
+  return d;
+}
+fn treeRow(col: vec3f, p: vec2f, gy: f32, period: f32, sc: f32, scroll: f32, seed: f32, prob: f32, haze: f32) -> vec3f {
+  var c = col;
+  if (p.y > gy + 3.0 || p.y < gy - 46.0 * sc) { return c; }
+  let xs = p.x + scroll;
+  let k0 = floor(xs / period);
+  for (var j = -1; j <= 1; j = j + 1) {
+    let k = k0 + f32(j);
+    if (hash1(k * 3.7 + seed) > prob) { continue; }
+    let cx = (k + 0.2 + 0.6 * hash1(k * 7.3 + seed + 11.0)) * period - scroll;
+    let s = sc * (0.75 + 0.5 * hash1(k * 5.1 + seed + 3.0));
+    let q = vec2f(p.x - cx, p.y - gy) / s;
+    if (abs(q.x) > 16.0 || q.y < -40.0) { continue; }
+    let isPine = hash1(k * 9.7 + seed + 5.0) > 0.55;
+    c = mix(c, c * 0.62, cov(sdBox(q, vec2f(3.0, 0.5), vec2f(11.0, 1.6)) * s) * 0.5);
+    c = mix(c, vec3f(0.30, 0.20, 0.12), cov(sdBox(q, vec2f(0.0, -5.0), vec2f(1.5, 5.0)) * s));
+    var foliage = vec3f(0.0);
+    var d = 0.0;
+    if (isPine) {
+      d = pineD(q);
+      foliage = mix(vec3f(0.07, 0.26, 0.14), vec3f(0.14, 0.40, 0.20), clamp((-q.y - 6.0) / 30.0, 0.0, 1.0));
+    } else {
+      d = min(min(length(q - vec2f(0.0, -20.0)) - 9.5, length(q - vec2f(-6.5, -15.5)) - 7.0), length(q - vec2f(6.5, -16.0)) - 7.5);
+      let hue = hash1(k * 2.3 + seed);
+      foliage = mix(vec3f(0.14, 0.36, 0.12), vec3f(0.30, 0.52, 0.16), hue);
+      foliage = foliage * (0.75 + 0.4 * clamp((-q.y - 8.0) / 20.0, 0.0, 1.0));
+    }
+    foliage = mix(foliage, vec3f(0.62, 0.74, 0.84), haze);
+    c = mix(c, foliage, cov(d * s));
+  }
+  return c;
+}
+fn carObj(col: vec3f, p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, bc: vec3f, van: f32) -> vec3f {
+  var c = col;
+  let q = vec2f((p.x - cx) * dir, p.y - gy) / s;
+  if (abs(q.x) > 50.0 || q.y > 4.0 || q.y < -32.0) { return c; }
+  c = mix(c, c * 0.5, cov(sdBox(q, vec2f(0.0, -0.4), vec2f(31.0, 1.3)) * s) * 0.7);
+  if (van > 0.5) {
+    let dCargo = sdRBox(q, vec2f(-6.0, -15.0), vec2f(24.0, 10.5), 2.0);
+    let dCab = sdRBox(q, vec2f(22.0, -11.0), vec2f(8.0, 7.0), 2.5);
+    c = mix(c, vec3f(0.93, 0.93, 0.91) * (0.80 + 0.25 * clamp((-q.y - 4.0) / 18.0, 0.0, 1.0)), cov(dCargo * s));
+    c = mix(c, bc * (0.75 + 0.30 * clamp((-q.y - 4.0) / 12.0, 0.0, 1.0)), cov(dCab * s));
+    c = mix(c, bc, cov(sdBox(q, vec2f(-6.0, -9.0), vec2f(24.0, 1.4)) * s) * (1.0 - smoothstep(-0.5, 0.5, dCargo)));
+    c = mix(c, vec3f(0.55, 0.75, 0.90), cov(sdRBox(q, vec2f(24.5, -13.5), vec2f(4.2, 4.2), 1.2) * s));
+  } else {
+    let dB = sdRBox(q, vec2f(0.0, -8.5), vec2f(29.0, 6.5), 3.0);
+    let dC = sdRBox(q, vec2f(-2.0, -18.0), vec2f(15.0, 6.0), 3.5);
+    let shade = 0.75 + 0.30 * clamp((-q.y - 2.0) / 20.0, 0.0, 1.0);
+    c = mix(c, bc * shade, max(cov(dB * s), cov(dC * s)));
+    c = mix(c, vec3f(0.55, 0.76, 0.90) * (0.80 + 0.20 * clamp((-q.y - 14.0) / 8.0, 0.0, 1.0)), cov(sdRBox(q, vec2f(-2.0, -18.4), vec2f(12.5, 3.6), 1.6) * s));
+  }
+  for (var i = 0; i < 2; i = i + 1) {
+    let wx = select(-18.0, 18.0, i == 1);
+    let wd = length(q - vec2f(wx, -5.0));
+    c = mix(c, vec3f(0.04, 0.04, 0.05), cov((wd - 5.4) * s));
+    c = mix(c, vec3f(0.65, 0.66, 0.68), cov((wd - 2.3) * s));
+  }
+  c = mix(c, vec3f(1.0, 0.95, 0.70), cov((length(q - vec2f(28.8 + van, -9.0)) - 1.7) * s));
+  c = mix(c, vec3f(0.85, 0.10, 0.10), cov((length(q - vec2f(-28.5 - van, -10.0)) - 1.5) * s));
+  return c;
+}
+// Tesla Roadster: low red two-seater with a glass roof. lift (px) / tilt (rad, nose up) / fl (rocket thruster flame 0..1) come from JS while it hops over the car ahead
+fn roadsterObj(col: vec3f, p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, lift: f32, tilt: f32, fl: f32) -> vec3f {
+  var c = col;
+  if (abs(p.x - cx) > 76.0 || p.y > gy + 6.0 || p.y < gy - 120.0) { return c; }
+  // the ground shadow stays on the road and fades while the car is in the air
+  let qs = vec2f((p.x - cx) * dir, p.y - gy) / s;
+  c = mix(c, c * 0.5, cov(sdBox(qs, vec2f(0.0, -0.4), vec2f(31.0, 1.3)) * s) * 0.7 * (1.0 - clamp(lift / 60.0, 0.0, 0.8)));
+  // warm glow on the road under the jets while airborne
+  c = c + vec3f(1.0, 1.0, 1.0) * exp(-length(vec2f(qs.x * 0.05, qs.y * 0.30))) * 0.40 * smoothstep(0.5, 9.0, lift) * (1.0 - clamp(lift / 70.0, 0.0, 0.8));
+  var q = vec2f((p.x - cx) * dir, p.y - gy + lift) / s;
+  let ca = cos(tilt);
+  let sa = sin(tilt);
+  let r0 = q - vec2f(0.0, -6.0);
+  q = vec2f(ca * r0.x - sa * r0.y, sa * r0.x + ca * r0.y) + vec2f(0.0, -6.0);
+  // rocket thruster flame behind the car
+  if (fl > 0.02) {
+    let fk = fl * (0.85 + 0.25 * sin(u.time * 60.0));
+    let fx = -33.0;
+    c = c + vec3f(1.0, 1.0, 1.0) * exp(-length(q - vec2f(fx - 6.0, -7.5)) * 0.14) * 0.40 * fl;
+    c = mix(c, vec3f(0.88, 0.93, 1.0), cov(sdSeg(q, vec2f(fx, -7.5), vec2f(fx - 17.0 * fk, -7.5), 1.9 * fk + 0.3) * s) * 0.92);
+    c = mix(c, vec3f(1.0), cov(sdSeg(q, vec2f(fx, -7.5), vec2f(fx - 8.0 * fk, -7.5), 0.9 * fk + 0.1) * s));
+  }
+  // downward jet thrusters under the car (between the wheels) while it is in the air
+  let jt = smoothstep(0.5, 9.0, lift);
+  if (jt > 0.01) {
+    let jl = min(36.0, lift * 0.95 + 3.0) * jt * (0.85 + 0.25 * sin(u.time * 63.0));
+    for (var ji = 0; ji < 2; ji = ji + 1) {
+      let jx = select(-9.0, 9.0, ji == 1);
+      let jtop = vec2f(jx, -3.0);
+      c = c + vec3f(1.0, 1.0, 1.0) * exp(-length(q - vec2f(jx, 3.0 + jl * 0.35)) * 0.10) * 0.50 * jt;
+      c = mix(c, vec3f(0.88, 0.93, 1.0), cov(sdSeg(q, jtop, vec2f(jx, -3.0 + jl), 3.8) * s) * 0.92);
+      c = mix(c, vec3f(1.0), cov(sdSeg(q, jtop, vec2f(jx, -3.0 + jl * 0.6), 1.9) * s));
+    }
+  }
+  let dB = sdRBox(q, vec2f(0.0, -8.0), vec2f(31.0, 5.0), 3.5);
+  let dC = sdRBox(q, vec2f(-4.0, -14.5), vec2f(11.5, 3.6), 3.2);
+  let red = vec3f(0.84, 0.05, 0.09);
+  let shade = 0.70 + 0.45 * clamp((-q.y - 3.0) / 14.0, 0.0, 1.0);
+  c = mix(c, red * shade, max(cov(dB * s), cov(dC * s)));
+  // glossy highlight line along the shoulder, dark glass roof
+  c = mix(c, vec3f(1.0, 0.66, 0.62), cov(sdSeg(q, vec2f(-22.0, -11.5), vec2f(24.0, -11.0), 0.45) * s) * cov(dB * s) * 0.45);
+  c = mix(c, vec3f(0.10, 0.14, 0.20) * (0.85 + 0.35 * clamp((-q.y - 12.0) / 5.0, 0.0, 1.0)), cov(sdRBox(q, vec2f(-4.0, -14.7), vec2f(9.0, 2.6), 1.8) * s));
+  // LED headlight bar (front) and tail light bar (rear)
+  c = mix(c, vec3f(0.92, 0.97, 1.0), cov(sdRBox(q, vec2f(28.0, -9.6), vec2f(3.0, 0.9), 0.5) * s));
+  c = mix(c, vec3f(1.0, 0.18, 0.14), cov(sdBox(q, vec2f(-29.5, -9.2), vec2f(1.5, 1.3)) * s));
+  for (var i = 0; i < 2; i = i + 1) {
+    let wx = select(-20.0, 20.0, i == 1);
+    let wd = length(q - vec2f(wx, -5.0));
+    c = mix(c, vec3f(0.04, 0.04, 0.05), cov((wd - 5.4) * s));
+    c = mix(c, vec3f(0.78, 0.79, 0.82), cov((wd - 3.0) * s));
+    c = mix(c, vec3f(0.30, 0.31, 0.34), cov((wd - 1.1) * s));
+  }
+  return c;
+}
+// st = (x, leg phase, swing amount 0..1.5, run blend 0..1): running leans forward, bobs and pumps the arms
+fn person(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, shirt: vec3f, pants: vec3f, hair: vec3f, st: vec4f) -> vec3f {
+  var c = col;
+  let q0 = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q0.x) > 14.0 || q0.y > 3.0 || q0.y < -40.0) { return c; }
+  let run = st.w;
+  let sw = sin(st.y) * st.z;
+  c = mix(c, c * 0.55, cov(sdBox(q0, vec2f(0.0, -0.3), vec2f(6.0, 1.0)) * s) * 0.6);
+  let bob = abs(cos(st.y)) * run * 1.8;
+  let q = vec2f(q0.x + run * 0.10 * (q0.y + bob), q0.y + bob);
+  c = mix(c, pants * 0.7, cov(sdSeg(q, vec2f(0.0, -15.0), vec2f(-sw * 5.0, -1.5), 1.9) * s));
+  let ay = -16.0 - run * 3.0;
+  c = mix(c, shirt * 0.75, cov(sdSeg(q, vec2f(0.0, -24.0), vec2f(sw * 4.5, ay), 1.4) * s));
+  c = mix(c, pants, cov(sdSeg(q, vec2f(0.0, -15.0), vec2f(sw * 5.0, -1.5), 2.0) * s));
+  c = mix(c, shirt, cov(sdSeg(q, vec2f(0.0, -24.0), vec2f(0.0, -15.5), 3.6) * s));
+  c = mix(c, shirt * 0.9, cov(sdSeg(q, vec2f(0.0, -24.0), vec2f(-sw * 4.5, ay), 1.4) * s));
+  c = mix(c, hair, cov((length(q - vec2f(-0.4, -30.0)) - 3.6) * s));
+  c = mix(c, vec3f(0.88, 0.70, 0.58), cov((length(q - vec2f(0.5, -29.0)) - 3.1) * s));
+  return c;
+}
+// animals: st = (x, leg phase, swing amount, unused). Running / dashing = faster phase + bigger swing (from JS).
+fn groundShadow(c: vec3f, q: vec2f, cx: f32, hw: f32, s: f32, a: f32) -> vec3f {
+  return mix(c, c * 0.55, cov(sdBox(q, vec2f(cx, -0.4), vec2f(hw, 1.2)) * s) * a);
+}
+fn cowObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, brown: f32, st: vec4f) -> vec3f {
+  var c = col;
+  let q0 = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q0.x) > 30.0 || q0.y > 3.0 || q0.y < -26.0) { return c; }
+  let sw = sin(st.y) * st.z;
+  let coat = mix(vec3f(0.93, 0.93, 0.91), vec3f(0.42, 0.26, 0.15), brown);
+  c = groundShadow(c, q0, 2.0, 17.0, s, 0.6);
+  let q = q0;
+  for (var i = 0; i < 4; i = i + 1) {
+    let lx = select(-10.0 + f32(i) * 5.0, 6.0 + f32(i - 2) * 5.0, i >= 2);
+    let sg = select(1.0, -1.0, (i % 2) == 1);
+    c = mix(c, coat * 0.7, cov(sdSeg(q, vec2f(lx, -9.0), vec2f(lx + sw * sg * 2.5, -0.5), 1.5) * s));
+  }
+  let dB = sdRBox(q, vec2f(0.0, -14.0), vec2f(14.0, 7.0), 3.5);
+  var bcol = coat * (0.80 + 0.25 * clamp((-q.y - 7.0) / 14.0, 0.0, 1.0));
+  let spot = max(cov((length(q - vec2f(-5.0, -15.5)) - 4.5) * s), cov((length(q - vec2f(6.0, -11.5)) - 3.4) * s)) * (1.0 - brown);
+  bcol = mix(bcol, vec3f(0.10, 0.09, 0.09), spot);
+  c = mix(c, bcol, cov(dB * s));
+  c = mix(c, coat * 0.9, cov(sdRBox(q, vec2f(16.0, -16.5), vec2f(5.5, 4.5), 2.0) * s));
+  c = mix(c, vec3f(0.88, 0.66, 0.62), cov(sdRBox(q, vec2f(20.0, -14.8), vec2f(2.2, 2.6), 1.0) * s));
+  c = mix(c, vec3f(0.08, 0.08, 0.08), cov((length(q - vec2f(17.5, -17.8)) - 0.7) * s));
+  c = mix(c, coat * 0.6, cov(sdSeg(q, vec2f(-14.0, -19.0), vec2f(-16.0, -11.0), 0.7) * s));
+  return c;
+}
+fn sheepObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, st: vec4f) -> vec3f {
+  var c = col;
+  let q0 = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -24.0) { return c; }
+  let sw = sin(st.y) * st.z;
+  c = groundShadow(c, q0, 0.0, 11.0, s, 0.6);
+  let q = q0;
+  for (var i = 0; i < 4; i = i + 1) {
+    let lx = -6.0 + f32(i) * 4.0;
+    let sg = select(1.0, -1.0, (i % 2) == 1);
+    c = mix(c, vec3f(0.16, 0.14, 0.13), cov(sdSeg(q, vec2f(lx, -7.0), vec2f(lx + sw * sg * 1.8, -0.5), 0.9) * s));
+  }
+  let dW = min(min(length(q - vec2f(-6.0, -12.0)) - 6.5, length(q - vec2f(0.0, -14.5)) - 7.5), min(length(q - vec2f(6.0, -12.0)) - 6.5, length(q - vec2f(0.0, -9.0)) - 6.0));
+  let wool = vec3f(0.94, 0.93, 0.90) * (0.74 + 0.30 * clamp((-q.y - 4.0) / 15.0, 0.0, 1.0));
+  c = mix(c, wool, cov(dW * s));
+  c = mix(c, vec3f(0.20, 0.17, 0.15), cov((length(q - vec2f(12.0, -12.0)) - 3.3) * s));
+  c = mix(c, vec3f(0.20, 0.17, 0.15), cov(sdSeg(q, vec2f(10.5, -14.5), vec2f(8.5, -11.5), 1.0) * s));
+  return c;
+}
+fn dogObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, st: vec4f, t: f32) -> vec3f {
+  var c = col;
+  let q0 = vec2f((p.x - st.x) * dir, p.y - gy) / s;
+  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -20.0) { return c; }
+  let sw = sin(st.y) * st.z;
+  let fur = vec3f(0.66, 0.42, 0.18);
+  c = groundShadow(c, q0, 0.0, 10.0, s, 0.6);
+  let q = q0;
+  for (var i = 0; i < 4; i = i + 1) {
+    let lx = select(-6.0 + f32(i) * 3.0, 5.0 + f32(i - 2) * 3.0, i >= 2);
+    let sg = select(1.0, -1.0, (i % 2) == 1);
+    c = mix(c, fur * 0.75, cov(sdSeg(q, vec2f(lx, -6.0), vec2f(lx + sw * sg * 3.0, -0.5), 0.95) * s));
+  }
+  c = mix(c, fur * (0.85 + 0.25 * clamp((-q.y - 5.0) / 8.0, 0.0, 1.0)), cov(sdRBox(q, vec2f(0.0, -8.5), vec2f(8.5, 3.4), 2.0) * s));
+  c = mix(c, fur, cov((length(q - vec2f(10.0, -11.5)) - 3.2) * s));
+  c = mix(c, fur * 0.85, cov(sdRBox(q, vec2f(13.6, -10.6), vec2f(2.2, 1.5), 0.8) * s));
+  c = mix(c, vec3f(0.06, 0.05, 0.05), cov((length(q - vec2f(15.6, -11.0)) - 0.7) * s));
+  c = mix(c, fur * 0.55, cov(sdSeg(q, vec2f(9.0, -14.3), vec2f(7.8, -11.0), 1.3) * s));
+  c = mix(c, fur, cov(sdSeg(q, vec2f(-8.5, -10.5), vec2f(-12.0, -14.5 + sin(t * 9.0) * 1.2), 0.8) * s));
+  return c;
+}
+fn birdObj(col: vec3f, p: vec2f, bx: f32, by: f32, s: f32, dir: f32, ph: f32, t: f32) -> vec3f {
+  var c = col;
+  let q = vec2f((p.x - bx) * dir, p.y - by) / s;
+  if (abs(q.x) > 12.0 || abs(q.y) > 10.0) { return c; }
+  let ang = 0.85 * sin(t * 8.0 + ph);
+  var d = length(q) - 1.8;
+  for (var i = 0; i < 2; i = i + 1) {
+    let sg = select(-1.0, 1.0, i == 1);
+    let tip = vec2f(sg * 9.0 * cos(ang), -9.0 * sin(ang));
+    let el = vec2f(sg * 4.6 * cos(ang * 0.6), -4.6 * sin(ang * 0.6) - 1.3);
+    d = min(d, sdSeg(q, vec2f(0.0, 0.0), el, 1.1));
+    d = min(d, sdSeg(q, el, tip, 0.8));
+  }
+  d = min(d, sdSeg(q, vec2f(0.0, 0.0), vec2f(-3.5, 0.8), 0.9));
+  d = min(d, sdSeg(q, vec2f(1.5, 0.0), vec2f(3.2, 0.3), 0.6));
+  c = mix(c, vec3f(0.10, 0.10, 0.12), cov(d * s));
+  return c;
+}
+
+// ---- launch pad + Falcon Heavy (side view). Tower stands on the left of the rocket, catch arms swing in from it ----
+// column outline: straight body up to "top", then an ogive nose of height ch
+fn colD(q: vec2f, cx: f32, hw: f32, top: f32, ch: f32) -> f32 {
+  let v = -q.y;
+  let tt = clamp((v - top) / ch, 0.0, 1.0);
+  let w = hw * sqrt(max(1.0 - pow(tt, 2.4), 0.0));
+  return max(abs(q.x - cx) - w, max(-v, v - top - ch));
+}
+// a = (base x, base y, tilt rad (nose toward +x), flame 0..1); b = (scale, alpha, smoke, legs 0..1)
+fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f) -> vec3f {
+  let s = b.x;
+  if (b.y < 0.01) { return col; }
+  let rel = p - a.xy;
+  if (length(rel) > 190.0 * s + 14.0) { return col; }
+  let ca = cos(a.z);
+  let sa = sin(a.z);
+  let q = vec2f(rel.x * ca + rel.y * sa, -rel.x * sa + rel.y * ca) / s;
+  let tm = u.time;
+  let fl = a.w;
+  let lg = b.w;
+  let hw = 5.5;
+  var c = col;
+  // exhaust plumes (clipped where they would hit the ground)
+  if (fl > 0.02) {
+    let gm = 1.0 - smoothstep(${PAD_Y}.0 + 5.0, ${PAD_Y}.0 + 10.0, p.y);
+    for (var i = 0; i < 3; i = i + 1) {
+      let cx = (f32(i) - 1.0) * 11.5;
+      let fk = fl * (0.88 + 0.2 * sin(tm * 55.0 + f32(i) * 2.1));
+      let L = 8.0 + 62.0 * fk;
+      let top = vec2f(cx, -2.0);
+      c = c + vec3f(1.0, 0.55, 0.22) * exp(-length(q - vec2f(cx, 10.0 + L * 0.3)) * 0.07) * 0.30 * fl * gm;
+      c = mix(c, vec3f(1.0, 0.50, 0.14), cov(sdSeg(q, top, vec2f(cx, L), 3.2) * s) * 0.9 * gm);
+      c = mix(c, vec3f(1.0, 0.82, 0.42), cov(sdSeg(q, top, vec2f(cx, L * 0.62), 2.1) * s) * gm);
+      c = mix(c, vec3f(1.0, 0.97, 0.88), cov(sdSeg(q, top, vec2f(cx, L * 0.32), 1.0) * s) * gm);
+    }
+  }
+  // landing legs on the outer sides of the two side boosters
+  if (lg > 0.02) {
+    for (var i = 0; i < 2; i = i + 1) {
+      let sg = select(-1.0, 1.0, i == 1);
+      let cx = sg * 11.5;
+      let foot = vec2f(cx + sg * (hw + 15.0 * lg), -0.5);
+      let lc = vec3f(0.17, 0.18, 0.20);
+      c = mix(c, lc, cov(sdSeg(q, vec2f(cx + sg * hw, -24.0), foot, 0.9) * s));
+      c = mix(c, lc, cov(sdSeg(q, vec2f(cx + sg * hw * 0.6, -10.0), foot, 0.7) * s));
+      c = mix(c, lc, cov(sdBox(q, foot + vec2f(0.0, 0.0), vec2f(1.8, 0.6)) * s));
+    }
+  }
+  // three cores: side boosters (white, nose cone) and the centre core (black interstage, second stage, fairing)
+  for (var i = 0; i < 3; i = i + 1) {
+    let cx = (f32(i) - 1.0) * 11.5;
+    let isC = i == 1;
+    let top = select(98.0, 134.0, isC);
+    let ch = select(20.0, 30.0, isC);
+    let d = colD(q, cx, hw, top, ch);
+    let v = -q.y;
+    let ux = (q.x - cx) / hw;
+    var bc = vec3f(0.95, 0.95, 0.94);
+    if (v < 6.0) { bc = vec3f(0.10, 0.10, 0.11); }
+    if (isC && v > 100.0 && v < 110.0) { bc = vec3f(0.10, 0.10, 0.11); }
+    if (!isC && v > 84.0 && v < 90.0) { bc = vec3f(0.13, 0.13, 0.15); }
+    bc = bc * (0.52 + 0.48 * smoothstep(-1.0, 0.75, ux));
+    bc = mix(bc, bc * 0.72, clamp(1.0 - v / 40.0, 0.0, 1.0) * 0.25);
+    bc = bc * (1.0 - 0.35 * smoothstep(0.78, 1.0, abs(ux)));
+    c = mix(c, bc, cov(d * s));
+    c = mix(c, vec3f(0.30, 0.30, 0.33), cov(sdBox(q, vec2f(cx, -2.2), vec2f(3.0, 2.2)) * s) * 0.8);
+    if (!isC && lg > 0.02) {
+      let sg = select(-1.0, 1.0, i == 2);
+      c = mix(c, vec3f(0.20, 0.20, 0.22), cov(sdBox(q, vec2f(cx + sg * (hw + 2.0), -94.0), vec2f(2.2 * lg + 0.1, 2.0 * lg + 0.1)) * s));
+    }
+  }
+  return mix(col, c, b.y);
+}
+// tower, deck and pedestal (drawn behind the rocket)
+fn padBack(col: vec3f, p: vec2f, px: f32, py: f32) -> vec3f {
+  if (p.x > px + 48.0 || p.x < px - 80.0 || p.y < py - 208.0 || p.y > py + 16.0) { return col; }
+  var c = col;
+  let q = vec2f(p.x - px, p.y - py);
+  let tm = u.time;
+  c = mix(c, c * 0.6, cov(sdBox(q, vec2f(-8.0, 14.0), vec2f(44.0, 2.0))) * 0.5);
+  // steel lattice tower
+  let tq = vec2f(q.x + 52.0, q.y);
+  let tb = sdBox(tq, vec2f(0.0, -90.0), vec2f(5.5, 100.0));
+  if (tb < 1.0) {
+    let m = fract(tq.y / 15.0) * 15.0;
+    var d = min(sdSeg(vec2f(tq.x, m), vec2f(-4.5, 0.0), vec2f(4.5, 15.0), 0.5), sdSeg(vec2f(tq.x, m), vec2f(4.5, 0.0), vec2f(-4.5, 15.0), 0.5));
+    d = min(d, abs(abs(tq.x) - 4.6) - 0.8);
+    d = min(d, min(m, 15.0 - m) - 0.5);
+    d = max(d, tb);
+    c = mix(c, vec3f(0.46, 0.49, 0.54) * (0.75 + 0.35 * smoothstep(-4.0, 4.0, tq.x)), cov(d));
+  }
+  c = mix(c, vec3f(0.40, 0.42, 0.45), cov(sdSeg(q, vec2f(-52.0, -190.0), vec2f(-52.0, -203.0), 0.5)));
+  let blink = step(0.5, fract(tm * 0.8));
+  c = c + vec3f(1.0, 0.15, 0.1) * exp(-length(q - vec2f(-52.0, -193.0)) * 0.35) * (0.15 + 0.85 * blink) * 0.8;
+  c = mix(c, vec3f(1.0, 0.25, 0.2), cov(length(q - vec2f(-52.0, -193.0)) - 1.6) * (0.4 + 0.6 * blink));
+  // concrete deck, pedestal, flame trench
+  c = mix(c, vec3f(0.40, 0.40, 0.39), cov(sdBox(q, vec2f(-52.0, 8.0), vec2f(10.0, 3.0))));
+  c = mix(c, vec3f(0.38, 0.38, 0.38), cov(sdBox(q, vec2f(0.0, 10.0), vec2f(24.0, 3.2))));
+  c = mix(c, vec3f(0.64, 0.64, 0.61) * (0.82 + 0.25 * smoothstep(7.0, 0.0, q.y)), cov(sdBox(q, vec2f(0.0, 3.5), vec2f(32.0, 3.5))));
+  c = mix(c, vec3f(0.12, 0.12, 0.13), cov(sdBox(q, vec2f(0.0, 4.2), vec2f(9.0, 1.4))));
+  return c;
+}
+// the two catch arms ("chopsticks") reaching from the tower to the rocket; arm 0 = swung away, 1 = closed on the booster
+fn padFront(col: vec3f, p: vec2f, px: f32, py: f32, arm: f32) -> vec3f {
+  if (p.x > px + 4.0 || p.x < px - 62.0 || p.y < py - 106.0 || p.y > py - 74.0) { return col; }
+  var c = col;
+  let q = vec2f(p.x - px, p.y - py);
+  let x0 = -47.0;
+  let x1 = mix(-37.0, -16.5, arm);
+  for (var i = 0; i < 2; i = i + 1) {
+    let ay = select(-96.0, -84.0, i == 1);
+    let ac = vec3f(0.88, 0.52, 0.16) * (0.80 + 0.30 * smoothstep(-2.0, 2.0, ay - q.y));
+    c = mix(c, ac, cov(sdBox(q, vec2f((x0 + x1) * 0.5, ay), vec2f((x1 - x0) * 0.5, 2.0))));
+    c = mix(c, vec3f(0.13, 0.13, 0.15), cov(sdBox(q, vec2f(x1 - 1.0, ay), vec2f(2.0, 4.0))));
+  }
+  c = mix(c, vec3f(0.35, 0.36, 0.38), cov(sdBox(q, vec2f(x0, -90.0), vec2f(2.0, 9.0))));
+  return c;
+}
+// billowing exhaust cloud on the ground around the pad (k = 0..1)
+fn padSmoke(col: vec3f, p: vec2f, px: f32, gy: f32, k: f32, tm: f32) -> vec3f {
+  if (k < 0.02) { return col; }
+  let q = vec2f(p.x - px, p.y - gy);
+  if (abs(q.x) > 170.0 || q.y > 12.0 || q.y < -80.0) { return col; }
+  let nz = fbm(vec2f(q.x * 0.045 - tm * 0.2, q.y * 0.06 - tm * 0.5));
+  let w = 30.0 + 110.0 * k;
+  let h = 10.0 + 36.0 * k;
+  let dd = length(vec2f(q.x / w, (q.y + h * 0.6) / h));
+  let a = (1.0 - smoothstep(0.45, 1.0, dd + (nz - 0.45) * 0.9)) * clamp(k * 1.2, 0.0, 1.0) * 0.92;
+  let sc = mix(vec3f(0.97, 0.95, 0.92), vec3f(0.66, 0.64, 0.62), clamp(nz * 1.3, 0.0, 1.0));
+  var o = mix(col, sc, a);
+  o = o + vec3f(1.0, 0.55, 0.2) * a * exp(-abs(q.x) * 0.03) * 0.25 * k;
+  return o;
+}
+
+fn bHeight(hp: i32, q: vec2f) -> f32 {
+  if (hp == 1) { return noise2(q * 1.2) * 0.6 + noise2(q * 3.5) * 0.4; }
+  if (hp == 2) { return 0.5 + 0.5 * sin(q.x * 0.35 + q.y * 0.25 + noise2(q * 0.15) * 6.0); }
+  if (hp == 3) { return 0.5 + 0.5 * sin((q.y + noise2(vec2f(q.x * 0.04, q.y * 0.2)) * 9.0) * 0.8); }
+  if (hp == 4) {
+    let cl = q / 5.0;
+    let f = fract(cl) - vec2f(0.5);
+    let pit = 0.7 - 0.5 * (1.0 - smoothstep(0.0, 0.32, length(f)));
+    return select(0.7, pit, hash2(floor(cl)) > 0.45) + noise2(q * 1.5) * 0.1;
+  }
+  return noise2(q * 0.5) * 0.55 + noise2(q * 1.6) * 0.30 + noise2(q * 4.0) * 0.15;
+}
+// green moss / blue ice / yellow wood grain / orange pitted clay / red cracked lava rock
+fn bTint(hp: i32, q: vec2f, base: vec3f, h: f32) -> vec3f {
+  if (hp == 1) {
+    let fleck = smoothstep(0.85, 0.95, noise2(q * 3.0));
+    return mix(base * (0.70 + 0.60 * h), vec3f(0.78, 0.96, 0.55), fleck * 0.45);
+  }
+  if (hp == 2) {
+    let streak = smoothstep(0.90, 1.0, h);
+    let crk = 1.0 - smoothstep(0.0, 0.03, abs(noise2(q * 0.18 + vec2f(3.0, 3.0)) - 0.5));
+    return mix(mix(base * (0.85 + 0.30 * h), vec3f(0.92, 0.97, 1.0), streak * 0.4), vec3f(0.90, 0.96, 1.0), crk * 0.55);
+  }
+  if (hp == 3) {
+    let fine = noise2(vec2f(q.x * 0.1, q.y * 3.0));
+    return base * (0.72 + 0.50 * h) * (0.90 + 0.20 * fine);
+  }
+  if (hp == 4) {
+    return base * (0.62 + 0.55 * h) * (0.92 + 0.16 * noise2(q * 2.0));
+  }
+  let rock = base * 0.45 * (0.70 + 0.60 * h);
+  let crack = 1.0 - smoothstep(0.0, 0.05, abs(noise2(q * 0.2 + vec2f(7.0, 1.0)) - 0.5));
+  return mix(rock, vec3f(1.0, 0.72, 0.22), crack * 0.85);
+}
+
+fn skCol(k: i32) -> vec3f {
+  if (k == 1) { return vec3f(0.30, 0.90, 1.00); }
+  if (k == 2) { return vec3f(0.75, 0.55, 1.00); }
+  if (k == 3) { return vec3f(1.00, 0.55, 0.20); }
+  if (k == 4) { return vec3f(0.40, 1.00, 0.50); }
+  if (k == 6) { return vec3f(1.00, 0.92, 0.30); }
+  if (k == 7) { return vec3f(0.60, 0.95, 0.20); }
+  if (k == 8) { return vec3f(0.30, 0.60, 1.00); }
+  if (k == 9) { return vec3f(0.20, 0.95, 0.85); }
+  if (k == 10) { return vec3f(1.00, 0.30, 0.30); }
+  return vec3f(1.00, 0.40, 0.65);
+}
+// power-up icons, p in roughly [-1, 1]: 1 wide paddle, 2 slow clock, 3 pierce arrow, 4 shield basin, 5 plus (extra life), 6..10 two..six balls
+fn skSym(k: i32, p: vec2f) -> f32 {
+  let r = 0.14;
+  if (k == 1) {
+    var d = sdSeg(p, vec2f(-0.7, 0.0), vec2f(0.7, 0.0), r);
+    d = min(d, sdSeg(p, vec2f(-0.7, 0.0), vec2f(-0.4, 0.3), r));
+    d = min(d, sdSeg(p, vec2f(-0.7, 0.0), vec2f(-0.4, -0.3), r));
+    d = min(d, sdSeg(p, vec2f(0.7, 0.0), vec2f(0.4, 0.3), r));
+    d = min(d, sdSeg(p, vec2f(0.7, 0.0), vec2f(0.4, -0.3), r));
+    return d;
+  }
+  if (k == 2) {
+    var d = abs(length(p) - 0.6) - 0.1;
+    d = min(d, sdSeg(p, vec2f(0.0, 0.0), vec2f(0.0, -0.4), 0.09));
+    d = min(d, sdSeg(p, vec2f(0.0, 0.0), vec2f(0.25, 0.0), 0.09));
+    return d;
+  }
+  if (k == 3) {
+    var d = sdSeg(p, vec2f(0.0, 0.65), vec2f(0.0, -0.65), r);
+    d = min(d, sdSeg(p, vec2f(0.0, -0.65), vec2f(-0.35, -0.3), r));
+    d = min(d, sdSeg(p, vec2f(0.0, -0.65), vec2f(0.35, -0.3), r));
+    return d;
+  }
+  if (k == 4) {
+    var d = sdSeg(p, vec2f(-0.55, -0.45), vec2f(-0.55, 0.3), r);
+    d = min(d, sdSeg(p, vec2f(0.55, -0.45), vec2f(0.55, 0.3), r));
+    d = min(d, sdSeg(p, vec2f(-0.55, 0.3), vec2f(0.55, 0.3), r));
+    return d;
+  }
+  if (k >= 6) {
+    // ball-count icons: k=6..10 -> 2..6 dots
+    var d = 1000.0;
+    if (k == 6) {
+      d = min(length(p - vec2f(-0.42, 0.0)), length(p - vec2f(0.42, 0.0))) - 0.32;
+    } else if (k == 7) {
+      d = min(length(p - vec2f(0.0, -0.45)), min(length(p - vec2f(-0.5, 0.35)), length(p - vec2f(0.5, 0.35)))) - 0.27;
+    } else if (k == 8) {
+      d = min(min(length(p - vec2f(-0.45, -0.45)), length(p - vec2f(0.45, -0.45))), min(length(p - vec2f(-0.45, 0.45)), length(p - vec2f(0.45, 0.45)))) - 0.28;
+    } else if (k == 9) {
+      d = min(length(p), min(min(length(p - vec2f(-0.55, -0.45)), length(p - vec2f(0.55, -0.45))), min(length(p - vec2f(-0.55, 0.45)), length(p - vec2f(0.55, 0.45))))) - 0.2;
+    } else {
+      d = min(min(length(p - vec2f(-0.38, -0.55)), length(p - vec2f(0.38, -0.55))), min(min(length(p - vec2f(-0.38, 0.0)), length(p - vec2f(0.38, 0.0))), min(length(p - vec2f(-0.38, 0.55)), length(p - vec2f(0.38, 0.55))))) - 0.2;
+    }
+    return d;
+  }
+  return min(sdSeg(p, vec2f(-0.5, 0.0), vec2f(0.5, 0.0), 0.15), sdSeg(p, vec2f(0.0, -0.5), vec2f(0.0, 0.5), 0.15));
+}
+
+fn rainLayer(p: vec2f, t: f32, scale: f32, speed: f32, wid: f32, len: f32, seed: f32) -> f32 {
+  // slanted falling streaks: one column every "scale" px, each column has its own phase
+  let qx = (p.x + p.y * 0.22) / scale;
+  let qy = p.y / (scale * 4.0) - t * speed;
+  let ci = floor(qx);
+  let yy = qy + hash1(ci * 1.7 + seed) * 9.0;
+  let fy = fract(yy);
+  let fx = abs(fract(qx) - 0.5);
+  let on = step(0.45, hash1(ci * 3.1 + floor(yy) * 5.7 + seed));
+  let streak = (fy / len) * step(fy, len);
+  return on * streak * (1.0 - smoothstep(wid * 0.5, wid, fx));
+}
+fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens: f32) -> f32 {
+  var q = p / scale;
+  q.y = q.y - t * speed;
+  q.x = q.x + sin(t * 0.6 + q.y * 0.9 + seed) * 0.35;
+  let cell = floor(q);
+  let f = fract(q);
+  let h = hash2(cell + vec2f(seed, seed * 1.7));
+  let pos = vec2f(0.2 + 0.6 * hash1(h * 91.0 + 3.7), 0.2 + 0.6 * hash1(h * 57.0 + 8.1));
+  let d = length((f - pos) * scale);
+  return step(h, dens) * (1.0 - smoothstep(rad * 0.45, rad, d));
+}
+
+@fragment fn fs(v: VOut) -> @location(0) vec4f {
+  let kind = i32(v.k.x + 0.5);
+  let px = v.uv * v.sz;
+  if (kind % 10 == 0) {
+    // beveled box (kind 0 = normal brick / paddle, 10..50 = special brick of skill kind/10; fraction = hit-light 0..0.49)
+    let skb = kind / 10;
+    let lamt = clamp((v.k.x - f32(kind)) * 2.04, 0.0, 1.0);
+    let hs = v.sz * 0.5;
+    let c = px - hs;
+    let ex = hs.x - abs(c.x);
+    let ey = hs.y - abs(c.y);
+    let bw = min(5.0, min(hs.x, hs.y) * 0.5);
+    var n = vec3f(0.0, 0.0, 1.0);
+    if (ex < bw && ex <= ey) {
+      n = normalize(vec3f(sign(c.x) * (1.0 - ex / bw) * 1.5, 0.0, 1.0));
+    } else if (ey < bw) {
+      n = normalize(vec3f(0.0, sign(c.y) * (1.0 - ey / bw) * 1.5, 1.0));
+    }
+    var base = v.c.rgb;
+    var seedv = 0.0;
+    if (v.k.w >= 1.0) {
+      // per-colour brick texture. v.k.w = seed (1..61) + 100 * durability (1 green .. 5 red)
+      let hpI = clamp(i32(floor(v.k.w / 100.0)), 1, 5);
+      let sdv = v.k.w - f32(hpI) * 100.0;
+      seedv = sdv;
+      let q = px + vec2f(sdv * 13.1, sdv * 7.7);
+      let h = bHeight(hpI, q);
+      base = bTint(hpI, q, base, h);
+      let e = vec2f(0.8, 0.0);
+      let gx = bHeight(hpI, q + e) - bHeight(hpI, q - e);
+      let gy = bHeight(hpI, q + e.yx) - bHeight(hpI, q - e.yx);
+      var bump = 0.9;
+      if (hpI == 2) { bump = 0.5; } else if (hpI == 3) { bump = 0.6; } else if (hpI == 4) { bump = 1.2; }
+      n = normalize(n + vec3f(gx, gy, 0.0) * bump);
+    } else if (v.k.w > 0.0) {
+      // paddle: brushed metal
+      let q = px + vec2f(v.k.w * 5.0, 0.0);
+      base = base * (0.88 + 0.24 * noise2(vec2f(q.x * 0.04, q.y * 1.8)));
+    }
+    var emis = vec3f(0.0);
+    if (skb > 0) {
+      // special brick: rainbow rim, pulsing tint, shimmer sweep, twinkling sparkles and the skill icon
+      let tm = u.time;
+      let scol = skCol(skb);
+      let edge = min(ex, ey);
+      let hue = fract(tm * 0.35 + v.uv.x * 0.6 + v.uv.y * 0.4);
+      let rb = vec3f(0.5) + 0.5 * cos(6.2832 * (vec3f(hue) + vec3f(0.0, 0.33, 0.67)));
+      let pulse = 0.5 + 0.5 * sin(tm * 4.0 + seedv);
+      base = mix(base, rb, (1.0 - smoothstep(0.0, 3.2, edge)) * 0.85);
+      let sw = fract((v.uv.x + v.uv.y * 0.6) * 0.8 - tm * 0.6 + seedv * 0.07);
+      emis = emis + vec3f(1.0, 0.97, 0.85) * smoothstep(0.0, 0.05, sw) * (1.0 - smoothstep(0.05, 0.16, sw)) * 0.55;
+      let spk = hash2(floor(px / 4.0) + vec2f(seedv, floor(tm * 3.0)));
+      emis = emis + vec3f(1.0) * step(0.985, spk) * 0.8;
+      let isc = hs.y * 0.85;
+      let sd = skSym(skb, (px - hs) / isc);
+      base = mix(base, vec3f(1.0), (1.0 - smoothstep(-0.10, 0.10, sd)) * 0.92);
+      emis = emis + scol * (0.10 + 0.20 * pulse);
+    }
+    let grad = 1.0 + 0.18 * (0.5 - v.uv.y);
+    // the ball's point light only lights the brick that was just hit (light sits at that brick's centre)
+    let ctr = v.wp - px + hs;
+    let ba = v.c.a;   // brick opacity (the paddle passes 1.0); premultiplied alpha lets the scenery show through
+    return vec4f((lit(n, v.wp, base * grad, v.k.y, v.k.z, ctr, lamt) + emis) * ba, ba);
+  }
+  if (kind == 7) {
+    // falling power-up capsule (k.y = skill id)
+    let tp = i32(v.k.y + 0.5);
+    let hs2 = v.sz * 0.5;
+    let c2 = px - hs2;
+    let d = sdRBox(c2, vec2f(0.0), hs2 - vec2f(1.5), hs2.y - 1.5);
+    let col0 = skCol(tp);
+    let pulse = 0.5 + 0.5 * sin(u.time * 7.0 + f32(tp));
+    var cc = col0 * (0.70 + 0.45 * clamp(0.5 - c2.y / (hs2.y * 2.0), 0.0, 1.0));
+    let sw = fract(v.uv.x * 0.9 - u.time * 0.9);
+    cc = cc + vec3f(1.0) * smoothstep(0.0, 0.06, sw) * (1.0 - smoothstep(0.06, 0.18, sw)) * 0.45;
+    cc = mix(cc, vec3f(1.0), (1.0 - smoothstep(0.0, 2.2, -d)) * (0.55 + 0.35 * pulse));
+    let sd = skSym(tp, c2 / (hs2.y * 0.75));
+    cc = mix(cc, vec3f(0.04, 0.08, 0.18), (1.0 - smoothstep(-0.08, 0.08, sd)) * 0.95);
+    let a = cov(d);
+    return vec4f(cc * a, a);
+  }
+  if (kind == 1) {
+    // sphere (ball)
+    let p = (v.uv - vec2f(0.5)) * 2.0;
+    let r2 = dot(p, p);
+    if (r2 > 1.0) { discard; }
+    let n = vec3f(p, sqrt(1.0 - r2));
+    var col = mix(vec3f(0.10, 0.22, 0.55), vec3f(1.0), pow(n.z, 1.2));
+    col = col * (0.55 + 0.45 * smoothstep(0.0, 0.4, n.z));
+    col += vec3f(1.0) * pow(max(dot(n, normalize(vec3f(-0.4, -0.5, 0.75))), 0.0), 24.0) * 0.6;
+    return vec4f(col, 1.0);
+  }
+  if (kind == 2) {
+    return vec4f(v.c.rgb * v.c.a, v.c.a);
+  }
+  if (kind == 3) {
+    // additive radial glow
+    let d = length(v.uv - vec2f(0.5)) * 2.0;
+    if (d > 1.0) { discard; }
+    let f = pow(1.0 - d, 2.0);
+    return vec4f(v.c.rgb * f * v.c.a, 0.0);
+  }
+  if (kind == 4) {
+    // daytime countryside, all procedural. Only a slow parallax drift + moving cars / people / animals / birds.
+    let t = u.time;
+    let p = v.wp;
+    let y = v.uv.y;
+    let x = v.uv.x * 1.3333;
+    let rainA = u.wx.x;
+    let snowA = u.wx.y;
+    let fogA = u.wx.z;
+    let ov = clamp(max(rainA, max(snowA * 0.85, fogA * 0.6)), 0.0, 1.0);   // overcast
+    let gl = max(rainA, snowA * 0.45);                                        // cloud gloom
+
+    // ---- sky, sun, clouds ----
+    var col = mix(vec3f(0.14, 0.38, 0.78), vec3f(0.70, 0.84, 0.95), pow(smoothstep(0.0, 0.62, y), 1.3));
+    let sdist = length(p - vec2f(690.0, 44.0));
+    col = mix(col, vec3f(0.50, 0.54, 0.60) * (1.0 + 0.25 * snowA), ov * 0.75);
+    col += vec3f(1.0, 0.90, 0.60) * exp(-sdist * 0.011) * 0.30 * (1.0 - ov);
+    col = mix(col, vec3f(1.0, 0.98, 0.88), (1.0 - smoothstep(15.0, 17.5, sdist)) * (1.0 - ov));
+    if (y < 0.62) {
+      let cLo = mix(vec3f(0.66, 0.72, 0.84), vec3f(0.36, 0.39, 0.46), gl);
+      let cHi = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.66, 0.69, 0.75), gl * 0.9);
+      // thin high clouds, ~12 px/s
+      var cp = vec2f(x * 3.0 + t * 0.06, y * 7.0);
+      var cd = fbm(cp);
+      var cs = fbm(cp + vec2f(0.07, -0.14));
+      var cm = smoothstep(0.36 - 0.18 * ov, 0.60 - 0.10 * ov, cd) * (1.0 - smoothstep(0.34 + 0.2 * ov, 0.54 + 0.2 * ov, y));
+      var cshade = clamp(0.55 + (cd - cs) * 3.0, 0.0, 1.0);
+      col = mix(col, mix(cLo, cHi, cshade), cm * 0.92);
+      // big puffy clouds drifting past, ~45 px/s (right to left)
+      cp = vec2f(x * 1.5 + t * 0.11 + 3.7, y * 4.2 + 1.3);
+      cd = fbm(cp);
+      cs = fbm(cp + vec2f(0.06, -0.12));
+      cm = smoothstep(0.52 - 0.22 * ov, 0.68 - 0.14 * ov, cd) * (1.0 - smoothstep(0.26 + 0.25 * ov, 0.46 + 0.25 * ov, y));
+      cshade = clamp(0.5 + (cd - cs) * 4.0, 0.0, 1.0);
+      col = mix(col, mix(cLo, cHi, cshade), cm * 0.95);
+    }
+    // ---- distinct cumulus clouds drifting right-to-left, far ones small & slow, near ones big & faster ----
+    if (p.y < 230.0) {
+      let cop = 0.95 - 0.25 * fogA;
+      col = cloudObj(col, p, cloudX(t, 6.0, 0.10), 58.0, 0.55, 1.0, gl, cop * 0.85);
+      col = cloudObj(col, p, cloudX(t, 7.0, 0.62), 92.0, 0.62, 2.0, gl, cop * 0.85);
+      col = cloudObj(col, p, cloudX(t, 11.0, 0.35), 72.0, 0.85, 3.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 13.0, 0.85), 128.0, 0.95, 4.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 18.0, 0.55), 108.0, 1.20, 5.0, gl, cop);
+      col = cloudObj(col, p, cloudX(t, 21.0, 0.05), 150.0, 1.05, 6.0, gl, cop);
+    }
+
+    // ---- distant mountains and hills (slow parallax) ----
+    if (y > 0.24) {
+      var m = mtn(x, y, 0.52, 0.26, 1.2, 3.0, t * 0.004, 0.0);
+      var lc = mix(vec3f(0.52, 0.64, 0.79), vec3f(0.72, 0.83, 0.92), clamp(m.y / 0.25, 0.0, 1.0));
+      lc = lc * (0.94 + clamp(m.z * 2.0, -0.10, 0.10));
+      lc = mix(lc, vec3f(0.96, 0.98, 1.0), (1.0 - smoothstep(0.0, 0.05, m.y)) * (1.0 - smoothstep(0.30, 0.36, y)) * 0.9);
+      col = mix(col, lc, m.x);
+
+      m = mtn(x, y, 0.575, 0.15, 2.1, 11.0, t * 0.010, 0.0);
+      lc = mix(vec3f(0.36, 0.50, 0.64), vec3f(0.50, 0.65, 0.76), clamp(m.y / 0.18, 0.0, 1.0));
+      lc = lc * (0.92 + clamp(m.z * 2.5, -0.12, 0.12));
+      lc = mix(lc, vec3f(0.30, 0.46, 0.40), step(0.58, noise2(vec2f(x * 40.0 + t * 0.19, y * 70.0))) * 0.35);
+      col = mix(col, lc, m.x);
+
+      m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, t * 0.02, 0.0);
+      lc = mix(vec3f(0.30, 0.50, 0.38), vec3f(0.33, 0.55, 0.30), clamp(m.y / 0.05, 0.0, 1.0));
+      lc = lc * (0.95 + clamp(m.z * 4.0, -0.08, 0.08));
+      lc = mix(lc, vec3f(0.14, 0.30, 0.17), step(0.60, noise2(vec2f(x * 90.0 + t * 0.7, y * 160.0))) * 0.45);
+      col = mix(col, lc, m.x);
+
+      m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, t * 0.035, 0.0);
+      lc = mix(vec3f(0.30, 0.55, 0.20), vec3f(0.38, 0.62, 0.24), clamp(m.y / 0.04, 0.0, 1.0));
+      let fp = noise2(vec2f((x + t * 0.01) * 14.0, y * 45.0));
+      lc = mix(lc, vec3f(0.66, 0.64, 0.28), smoothstep(0.55, 0.72, fp) * 0.55);
+      lc = mix(lc, vec3f(0.22, 0.46, 0.16), (1.0 - smoothstep(0.15, 0.30, fp)) * 0.5);
+      col = mix(col, lc, m.x);
+    }
+
+    // ---- meadow ----
+    if (y > 0.626) {
+      let g1 = noise2(vec2f((x + t * 0.008) * 55.0, y * 85.0));
+      let g2 = noise2(vec2f((x + t * 0.008) * 7.0, y * 24.0));
+      var fc = mix(vec3f(0.38, 0.60, 0.22), vec3f(0.27, 0.50, 0.16), clamp((y - 0.626) / 0.1, 0.0, 1.0));
+      fc = fc * (0.88 + 0.22 * g1) * (0.92 + 0.16 * g2);
+      col = mix(fc, vec3f(0.92, 0.95, 0.98) * (0.90 + 0.10 * g1), snowA * 0.75);
+    }
+    col = treeRow(col, p, 378.0, 64.0, 0.55, t * 3.0, 1.0, 0.75, 0.30);
+
+    // ---- grazing animals ----
+    // positions and walk / run / dash / stop states come from the JS actor simulation (u.act)
+    col = cowObj(col, p, 408.0, 0.80, 1.0, 0.0, u.act[0]);
+    col = cowObj(col, p, 402.0, 0.70, -1.0, 1.0, u.act[1]);
+    col = sheepObj(col, p, 395.0, 0.65, 1.0, u.act[2]);
+    col = sheepObj(col, p, 397.0, 0.60, 1.0, u.act[3]);
+    col = sheepObj(col, p, 413.0, 0.75, -1.0, u.act[4]);
+    col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0);
+
+    // ---- road with traffic ----
+    if (p.y > 431.0 && p.y < 487.0) {
+      var rc = vec3f(0.23, 0.24, 0.26) * (0.92 + 0.16 * noise2(p * vec2f(0.6, 0.9)));
+      rc = rc * (0.95 + 0.10 * (p.y - 431.0) / 56.0);
+      rc = mix(rc, vec3f(0.62, 0.60, 0.55), 1.0 - smoothstep(433.0, 435.0, p.y));
+      rc = mix(rc, vec3f(0.88, 0.88, 0.86), cov(abs(p.y - 438.5) - 0.9));
+      let dx = fract((p.x + t * 10.0) / 52.0);
+      rc = mix(rc, vec3f(0.92, 0.88, 0.50), step(dx, 0.5) * cov(abs(p.y - 459.0) - 1.1));
+      rc = mix(rc, vec3f(0.88, 0.88, 0.86), cov(abs(p.y - 481.0) - 0.9));
+      col = rc;
+    }
+    col = carObj(col, p, u.act[11].x, 455.0, 0.82, -1.0, vec3f(0.15, 0.32, 0.62), 1.0);
+    col = carObj(col, p, u.act[12].x, 455.0, 0.82, -1.0, vec3f(0.95, 0.78, 0.15), 0.0);
+    col = roadsterObj(col, p, u.act[19].x, 455.0, 0.82, -1.0, u.act[19].y, u.act[19].z, u.act[19].w);   // Tesla Roadster (far lane, drives left)
+    col = carObj(col, p, u.act[13].x, 478.0, 1.0, 1.0, vec3f(0.78, 0.10, 0.10), 0.0);
+    col = carObj(col, p, u.act[14].x, 478.0, 1.0, 1.0, vec3f(0.12, 0.40, 0.70), 0.0);
+    col = roadsterObj(col, p, u.act[15].x, 478.0, 1.0, 1.0, u.act[15].y, u.act[15].z, u.act[15].w);   // Tesla Roadster (lane with 2 other cars)
+
+    // ---- sidewalk with pedestrians ----
+    if (p.y > 487.0 && p.y < 509.0) {
+      let sl = fract((p.x + t * 12.0) / 46.0);
+      var sw2 = mix(vec3f(0.70, 0.68, 0.64), vec3f(0.62, 0.60, 0.56), clamp((p.y - 487.0) / 22.0, 0.0, 1.0));
+      sw2 = sw2 * (0.96 + 0.08 * noise2(p * 0.7));
+      sw2 = mix(sw2, sw2 * 0.72, cov(min(sl, 1.0 - sl) * 46.0 - 0.5));
+      sw2 = mix(sw2, vec3f(0.80, 0.78, 0.74), 1.0 - smoothstep(487.0, 490.0, p.y));
+      sw2 = mix(sw2, sw2 * 0.8, smoothstep(505.0, 509.0, p.y));
+      col = sw2;
+    }
+    col = person(col, p, 502.0, 0.80, 1.0, vec3f(0.75, 0.15, 0.15), vec3f(0.15, 0.25, 0.50), vec3f(0.15, 0.10, 0.08), u.act[5]);
+    col = person(col, p, 500.0, 0.80, -1.0, vec3f(0.20, 0.50, 0.30), vec3f(0.25, 0.25, 0.30), vec3f(0.55, 0.35, 0.15), u.act[6]);
+    col = person(col, p, 503.0, 0.78, 1.0, vec3f(0.90, 0.80, 0.20), vec3f(0.30, 0.30, 0.35), vec3f(0.20, 0.15, 0.10), u.act[7]);
+    col = person(col, p, 503.0, 0.60, 1.0, vec3f(0.30, 0.60, 0.85), vec3f(0.50, 0.30, 0.20), vec3f(0.85, 0.70, 0.30), u.act[8]);
+    col = person(col, p, 501.0, 0.80, 1.0, vec3f(0.95, 0.50, 0.10), vec3f(0.10, 0.10, 0.12), vec3f(0.10, 0.08, 0.06), u.act[9]);
+
+    // ---- foreground grass with flowers + dog ----
+    if (p.y >= 509.0) {
+      let sx = p.x + t * 12.0;
+      let gA = noise2(vec2f(sx * 0.45, p.y * 0.9));
+      let gB = noise2(vec2f(sx * 0.08, p.y * 0.1));
+      var gc = mix(vec3f(0.32, 0.58, 0.21), vec3f(0.20, 0.40, 0.14), clamp((p.y - 509.0) / 91.0, 0.0, 1.0));
+      gc = gc * (0.82 + 0.30 * gA) * (0.90 + 0.20 * gB);
+      let fcell = vec2f(sx / 11.0, p.y / 11.0);
+      let fh = hash2(floor(fcell));
+      if (fh > 0.955) {
+        let fo = (fract(fcell) - vec2f(0.5)) * 11.0;
+        let fcol = mix(vec3f(0.98, 0.92, 0.30), vec3f(0.97, 0.97, 0.95), step(0.5, hash1(fh * 91.0)));
+        gc = mix(gc, fcol, cov(length(fo) - 1.5));
+      }
+      col = mix(gc, vec3f(0.92, 0.95, 0.98) * (0.88 + 0.12 * gA), snowA * 0.75);
+    }
+    // ---- launch pad + Falcon Heavy (left side), arms in front of the rocket, ground smoke over its base ----
+    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
+    col = rocketObj(col, p, u.act[16], u.act[17]);
+    col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
+    col = padSmoke(col, p, ${PAD_X}.0, ${PAD_Y}.0 + 8.0, u.act[17].z, t);
+    col = dogObj(col, p, 530.0, 1.0, 1.0, u.act[10], t);
+
+    // ---- birds: a flapping V-formation up high + a few far-away ones ----
+    for (var i = 0; i < 5; i = i + 1) {
+      let fi = f32(i);
+      let rk = floor((fi + 1.0) * 0.5);
+      let side = select(-1.0, 1.0, (i % 2) == 1);
+      let bx = lane(t, 24.0, 0.22 - 15.0 * rk / 960.0, 1.0);
+      let by = 30.0 + sin(t * 0.35) * 4.0 + side * rk * 8.0;
+      col = birdObj(col, p, bx, by, 0.95, 1.0, fi * 0.9, t);
+    }
+    col = birdObj(col, p, lane(t, 33.0, 0.70, -1.0), 346.0 + sin(t * 0.6) * 10.0, 0.55, -1.0, 0.5, t);
+    col = birdObj(col, p, lane(t, 41.0, 0.25, -1.0), 328.0 + sin(t * 0.9 + 1.0) * 8.0, 0.45, -1.0, 2.2, t);
+    col = birdObj(col, p, lane(t, 29.0, 0.88, 1.0), 368.0 + sin(t * 0.7 + 2.0) * 9.0, 0.50, 1.0, 4.0, t);
+
+    // ---- weather: rain darkening, fog (depth-based, drifting), then rain streaks / snow flakes in front ----
+    col = mix(col, vec3f(dot(col, vec3f(0.30, 0.59, 0.11))) * 0.8, rainA * 0.4);
+    if (fogA > 0.01) {
+      let fg = fbm(vec2f(x * 2.2 + t * 0.03, y * 5.0 + t * 0.01));
+      let depth = 1.0 - smoothstep(0.50, 1.0, y);
+      let f = mix(0.50, 0.95, depth) * (0.80 + 0.45 * fg);
+      col = mix(col, vec3f(0.80, 0.83, 0.86), clamp(f * fogA, 0.0, 1.0));
+    }
+    if (rainA > 0.01) {
+      var ra = rainLayer(p, t, 14.0, 12.0, 0.08, 0.5, 1.0);
+      ra = max(ra, rainLayer(p, t, 9.0, 14.0, 0.10, 0.45, 5.0) * 0.8);
+      ra = max(ra, rainLayer(p, t, 6.0, 16.0, 0.14, 0.4, 9.0) * 0.6);
+      col = mix(col, vec3f(0.82, 0.88, 0.97), ra * 0.55 * rainA);
+    }
+    if (snowA > 0.01) {
+      var sa = snowLayer(p, t, 22.0, 3.0, 3.2, 1.0, 0.18);
+      sa = max(sa, snowLayer(p, t, 14.0, 3.5, 2.4, 4.0, 0.20) * 0.9);
+      sa = max(sa, snowLayer(p, t, 9.0, 4.0, 1.7, 8.0, 0.22) * 0.8);
+      col = mix(col, vec3f(1.0), sa * snowA);
+    }
+    col = col * (1.0 - 0.22 * length(v.uv - vec2f(0.5)));
+    return vec4f(col, 1.0);
+  }
+  if (kind == 6) {
+    // additive ring
+    let d = length(v.uv - vec2f(0.5)) * 2.0;
+    let w = smoothstep(0.78, 0.92, d) * (1.0 - smoothstep(0.92, 1.0, d));
+    return vec4f(v.c.rgb * w * v.c.a, 0.0);
+  }
+  // kind 5: soft shadow
+  let e = min(min(px.x, v.sz.x - px.x), min(px.y, v.sz.y - px.y));
+  return vec4f(0.0, 0.0, 0.0, smoothstep(0.0, 7.0, e) * v.c.a);
+}
+`;
+
+async function init() {
+  if (!navigator.gpu) throw new Error('WebGPU is not supported in this browser (use the latest Chrome / Edge / Safari)');
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error('No usable GPU adapter found');
+  const device = await adapter.requestDevice();
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+
+  const module = device.createShaderModule({ code: SHADER });
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } } }] },
+    primitive: { topology: 'triangle-list' },
+  });
+
+  const MAX = 4096, FLOATS = 12;
+  const data = new Float32Array(MAX * FLOATS);
+  const buffer = device.createBuffer({
+    size: data.byteLength,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  });
+  const ubuf = device.createBuffer({ size: 32 + 20 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const bind = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }],
+  });
+
+  return { device, ctx, pipeline, buffer, bind, ubuf, data, MAX, FLOATS };
+}
+
+function render(g, rects, uni) {
+  const n = Math.min(rects.length, g.MAX);
+  for (let i = 0; i < n; i++) {
+    const r = rects[i];
+    g.data.set([r.x, r.y, r.w, r.h, ...r.color, r.kind ?? 0, r.sh ?? 24, r.sp ?? 0.5, r.sd ?? 0], i * g.FLOATS);
+  }
+  g.device.queue.writeBuffer(g.buffer, 0, g.data, 0, n * g.FLOATS);
+  g.device.queue.writeBuffer(g.ubuf, 0, new Float32Array(uni));
+
+  const enc = g.device.createCommandEncoder();
+  const pass = enc.beginRenderPass({
+    colorAttachments: [{
+      view: g.ctx.getCurrentTexture().createView(),
+      clearValue: { r: 0.04, g: 0.04, b: 0.04, a: 1 },
+      loadOp: 'clear', storeOp: 'store',
+    }],
+  });
+  pass.setPipeline(g.pipeline);
+  pass.setBindGroup(0, g.bind);
+  pass.draw(6, n);
+  pass.end();
+  g.device.queue.submit([enc.finish()]);
+}
+
+init().then(g => {
+  // 階段 2:以 instancing 一次畫出磚塊牆
+  let COLS = 15, ROWS = 12, BW = 46, BH = 17, GAP = 4;
+  const TOP = 60, AREA_W = 754;
+  const LEFT = (W - AREA_W) / 2;
+  // 磚塊倍率:0.2 = 7×6 (42 塊,大磚)、1 倍 = 15×12 (180 塊)、5 倍 = 36×25 (900 塊)、10 倍 = 60×30 (1800 塊)
+  // 格式:[欄數, 列數, 間距, 磚高]
+  const BRICK_A = 0.5;   // 磚塊不透明度:約 50% 透出背景(板子仍是不透明)
+  const LAYOUTS = { 0.2: [7, 6, 6, 36], 1: [15, 12, 4, 17], 5: [36, 25, 2, 9.6], 10: [60, 30, 1.5, 8.2] };
+  const setLayout = m => {
+    const L = LAYOUTS[m];
+    COLS = L[0]; ROWS = L[1]; GAP = L[2]; BH = L[3];
+    BW = (AREA_W - (COLS - 1) * GAP) / COLS;
+  };
+  setLayout(0.2);
+// 耐久度 1~5 對應的顏色:被打一次就降一級並換成下一級的顏色
+  const HP_COLORS = [
+    [0.45, 0.85, 0.55, 1], // 1 次:綠
+    [0.38, 0.65, 1.00, 1], // 2 次:藍
+    [0.98, 0.84, 0.35, 1], // 3 次:黃
+    [0.98, 0.62, 0.35, 1], // 4 次:橘
+    [0.97, 0.44, 0.44, 1], // 5 次:紅
+  ];
+  // 打擊音效:依「被打中前」的顏色(耐久度)而不同,與 HP_COLORS 同順序
+  const HIT_SFX = [
+    { f: 659, t: 'sine',     d: 0.07, v: 0.06 }, // 綠:清脆高音
+    { f: 523, t: 'triangle', d: 0.07, v: 0.06 }, // 藍:柔和
+    { f: 392, t: 'square',   d: 0.07, v: 0.03 }, // 黃:8-bit 方波
+    { f: 294, t: 'sawtooth', d: 0.08, v: 0.03 }, // 橘:帶刺的鋸齒波
+    { f: 165, t: 'square',   d: 0.10, v: 0.04 }, // 紅:低沉厚重
+  ];
+  const bricks = [];
+  // 階段 3:板子 + 鍵盤 / 滑鼠 / 觸控控制
+  const paddle = { x: W / 2 - 55, y: H - 40, w: 110, h: 14, color: [0.92, 0.92, 0.92, 1] };
+  const clampPaddle = () => { paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x)); };
+  const dir = { arrowleft: -1, a: -1, arrowright: 1, d: 1 };
+  const keys = new Set();
+  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k in dir) { keys.add(k); e.preventDefault(); } });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());
+  const canvas = document.getElementById('c');
+  let ai = true, aiT = 0, aiAim = 0, aiPicked = false;
+  const moveTo = e => {
+    if (ai) return;
+    const r = canvas.getBoundingClientRect();
+    paddle.x = (e.clientX - r.left) / r.width * W - paddle.w / 2;
+    clampPaddle();
+  };
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); moveTo(e); launch(); });
+  canvas.addEventListener('pointermove', moveTo);
+
+  // 階段 4:球 + 牆壁 / 板子碰撞
+  const BS = 14;
+  let SPEED = 420;
+  let ball = { x: 0, y: 0, w: BS, h: BS, vx: 0, vy: 0, color: [1, 1, 1, 2] };
+  const balls = [ball];   // 場上所有的球;ball 永遠指向 balls[0]
+  let pendingBalls = 0;    // 球還沒發射時接到多球技能,發射時才分裂
+  const collapseBalls = () => { balls.length = 0; balls.push(ball); pendingBalls = 0; };
+  let launched = false;
+  let score = 0, lives = 3, over = false;
+  let level = 1, paused = false, started = false, cleared = false;
+  // 階段 6:關卡圖案、暫停、過關 / 結束流程
+  // 12 關。每關 = [形狀函式, 通道欄位]:通道是整欄(15 欄基準)從上到下都留空的細縫,球可以一路鑽到最上方
+  const MAX_LEVEL = 12;
+  const PATTERNS = [
+    [() => true, [7]],                                              // 1 全滿
+    [(r, c) => (r + c) % 2 === 0, [3, 11]],                         // 2 棋盤
+    [(r, c) => Math.abs(c - 7) <= r * 0.6 + 1.5, [7]],              // 3 金字塔
+    [(r, c) => c % 3 !== 2, []],                                    // 4 直條(本身已有通道)
+    [(r, c) => Math.abs(c - 7) <= (11 - r) * 0.6 + 1.5, [3, 11]],   // 5 倒金字塔
+    [(r, c) => Math.abs(c - 7) + Math.abs(r - 5.5) * 1.2 <= 8, [4, 10]], // 6 菱形
+    [(r, c) => r % 3 !== 2, [2, 7, 12]],                            // 7 橫條
+    [(r, c) => r < 2 || r > 9 || c < 2 || c > 12 || (Math.abs(c - 7) <= 2 && Math.abs(r - 5.5) <= 2), [7]], // 8 外框 + 中心塊
+    [(r, c) => { const w = 3 * Math.sin(c * 0.7); return r > 2 + w && r < 9 + w; }, [3, 10]], // 9 波浪帶
+    [(r, c) => ((r >> 1) + (c >> 1)) % 2 === 0, [4, 11]],           // 10 大棋盤
+    [(r, c) => Math.abs(c - r * 1.25) <= 1.6 || Math.abs(c - (14 - r * 1.25)) <= 1.6, [3, 11]], // 11 X 形
+    [(r, c) => r % 2 === 0 || c % 2 === 0, [4, 10]],                // 12 格網(最終關)
+  ];
+  // 造地圖:耐久度由列決定,上方最硬(5 次),越往下越脆弱,最下方 1 次
+  const buildBricks = () => {
+    bricks.length = 0;
+    const [shape, chans] = PATTERNS[level - 1];
+    const keep = (r, c) => shape(r, c) && !chans.includes(c);
+    // 欄、列對應到 15 × 12 的基準圖案:欄 / 列數比基準少時(7×6)用四捨五入均勻取樣,否則照原本的 floor 對應
+    const kOf = c => COLS < 15 ? Math.round(c * 14 / (COLS - 1)) : Math.floor(c * 15 / COLS);
+    const rOf = r => ROWS < 12 ? Math.round(r * 11 / (ROWS - 1)) : Math.floor(r * 12 / ROWS);
+    const now0 = performance.now() / 1000;
+    // 整欄全空的基準欄(通道)壓縮成窄縫:只比球(14 px)寬一點,通過寬度約 PASS px
+    const PASS = 24;
+    const empty = [], cnt = new Array(15).fill(0);
+    for (let c = 0; c < COLS; c++) cnt[kOf(c)]++;
+    for (let k = 0; k < 15; k++) { let any = false; for (let r = 0; r < 12; r++) if (keep(r, k)) any = true; empty[k] = cnt[k] > 0 && !any; }
+    // 欄數太少時基準通道欄可能沒被取樣到:保證至少有一條整欄全空的通道(取最接近該關通道的那一欄)
+    if (COLS < 15 && !empty.some(Boolean)) {
+      let best = -1, bd = 99;
+      for (let c = 0; c < COLS; c++) { const d = Math.abs(kOf(c) - chans[0]); if (d < bd) { bd = d; best = c; } }
+      empty[kOf(best)] = true;
+    }
+    let chTotal = 0, nN = 0;
+    for (let k = 0; k < 15; k++) { if (empty[k]) chTotal += PASS - GAP; else nN += cnt[k]; }
+    const pitch = (AREA_W + GAP - chTotal) / nN, bw = pitch - GAP;
+    // 關卡越高,磚塊耐久種類越多:第 N 關最多出現 N 種(1..N 次),第 5 關起全部出現
+    const mh = Math.min(level, 5);
+    let xc = LEFT;
+    for (let c = 0; c < COLS; c++) {
+      const k = kOf(c);
+      if (empty[k]) { xc += (PASS - GAP) / cnt[k]; continue; }
+      for (let r = 0; r < ROWS; r++) {
+        if (!keep(rOf(r), k)) continue;
+        const hp = mh - Math.floor(r * mh / ROWS);
+        bricks.push({ x: xc, y: TOP + r * (BH + GAP), w: bw, h: BH, hp, max: hp, seed: 1 + Math.random() * 60, color: HP_COLORS[hp - 1], born: now0 + 0.25 + (r / ROWS) * 0.7 + (c / COLS) * 0.4 });
+      }
+      xc += pitch;
+    }
+    // 特殊方塊:約 10%(至少 6 塊),打壞後掉落技能膠囊
+    const idx = bricks.map((_, i) => i);
+    const nsp = Math.min(idx.length, Math.max(COLS < 15 ? 3 : 6, Math.round(idx.length * 0.10)));
+    const POOL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 10];
+    for (let i = 0; i < nsp; i++) {
+      const j = i + Math.floor(Math.random() * (idx.length - i));
+      [idx[i], idx[j]] = [idx[j], idx[i]];
+      bricks[idx[i]].sk = POOL[Math.floor(Math.random() * POOL.length)];
+    }
+  };
+  const togglePause = () => {
+    if (menuOpen || !started || over || cleared) return;
+    paused = !paused;
+    hud();
+  };
+  // ---- 設定畫面:右下角齒輪 / Esc 開啟,開啟時遊戲暫停,關閉後回到開啟前的狀態 ----
+  let menuOpen = false, pausedBeforeMenu = false;
+  const menuEl = document.getElementById('menu'), gearBtn = document.getElementById('gear'), wrapEl = document.getElementById('w');
+  const setMenu = open => {
+    if (open === menuOpen) return;
+    menuOpen = open;
+    if (open) { pausedBeforeMenu = paused; paused = true; keys.clear(); }
+    else paused = pausedBeforeMenu;
+    menuEl.hidden = !open;
+    wrapEl.classList.toggle('menu', open);
+    if (open) document.getElementById('close').focus(); else if (document.activeElement) document.activeElement.blur();   // 不留焦點在按鈕上,避免空白鍵發球時又觸發按鈕
+    hud();
+  };
+  gearBtn.addEventListener('click', () => setMenu(true));
+  document.getElementById('close').addEventListener('click', () => setMenu(false));
+  menuEl.addEventListener('pointerdown', e => { if (e.target === menuEl) setMenu(false); });   // 點面板外的暗色區域也會關閉
+  const nextLevel = () => {
+    level++;
+    SPEED = Math.min(420 + (level - 1) * 25, 700);
+    buildBricks();
+    cleared = false;
+    drops.length = 0; collapseBalls();
+    hud();
+  };
+  const aiBtn = document.getElementById('ai');
+  const toggleAI = () => {
+    ai = !ai; aiT = 0; aiPicked = false; keys.clear();
+    aiBtn.textContent = ai ? 'AI: On' : 'AI: Off';
+    aiBtn.classList.toggle('on', ai);
+    aiBtn.setAttribute('aria-pressed', ai);
+  };
+  aiBtn.addEventListener('click', () => { toggleAI(); aiBtn.blur(); });
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'i') toggleAI(); });
+  // 速度 / 磚塊數量選擇
+  let gs = 1;
+  const mark = (id, v) => document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('on', +b.dataset.v === v));
+  document.getElementById('gsp').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    gs = +b.dataset.v; mark('gsp', gs); b.blur();
+  });
+  document.getElementById('gbk').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const m = +b.dataset.v; b.blur();
+    mark('gbk', m);
+    // 換磚塊數量 = 重新開始
+    setLayout(m);
+    level = 1; SPEED = 420; score = 0; lives = 3;
+    over = false; cleared = false; launched = false; started = false; paused = menuOpen; pausedBeforeMenu = false;
+    dying.length = 0; trail.length = 0; aiT = 0; drops.length = 0; resetSk(); collapseBalls();
+    buildBricks(); hud();
+  });
+  addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (k === 'p') togglePause(); else if (k === 'escape') setMenu(!menuOpen); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && launched && !paused) togglePause(); });
+  // 右上角狀態:只用圖示 + 數字(關卡旗幟 / 分數星星 / 生命愛心);文字提示由中央橫幅負責
+  const ICO = {
+    lv: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h2v18H5z"/><path d="M8 4h11l-3 4.5L19 13H8z"/></svg>',
+    sc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>',
+    hp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg>',
+  };
+  const hud = () => {
+    syncBanner();
+    const won = over && bricks.length === 0;
+    statusEl.innerHTML = `<span class="st lv">${ICO.lv}${level}/${MAX_LEVEL}</span><span class="st sc">${ICO.sc}${score}</span><span class="st hp">${ICO.hp}${lives}</span>`;
+    statusEl.className = over ? (won ? 'ok' : 'err') : cleared ? 'ok' : '';
+    const label = `Level ${level}/${MAX_LEVEL}, score ${score}, lives ${lives}`;
+    statusEl.setAttribute('aria-label', label);
+    statusEl.title = label;
+  };
+  const newGame = () => {
+    level = 1; SPEED = 420; buildBricks();
+    score = 0; lives = 3; over = false; cleared = false;
+    drops.length = 0; resetSk(); collapseBalls();
+    hud();
+  };
+  // 階段 7:拋光(粒子、音效、M 靜音)
+  const parts = [];
+  // ---- 特殊方塊技能 ----
+  const SK_COL = [null, [0.30, 0.90, 1.00], [0.75, 0.55, 1.00], [1.00, 0.55, 0.20], [0.40, 1.00, 0.50], [1.00, 0.40, 0.65], [1.00, 0.92, 0.30], [0.60, 0.95, 0.20], [0.30, 0.60, 1.00], [0.20, 0.95, 0.85], [1.00, 0.30, 0.30]];
+  const SK_TIME = { wide: 15, slow: 10, pierce: 6 };   // 遊戲秒數
+  const skl = { wide: 0, slow: 0, pierce: 0, shield: false };
+  const drops = [];
+  const SLOW = 0.7, PADDLE_W = 110, PADDLE_WIDE = 180;
+  const curSpd = () => SPEED * (skl.slow > 0 ? SLOW : 1);
+  const resetSk = () => { skl.wide = skl.slow = skl.pierce = 0; skl.shield = false; };
+  // 多球:讓場上的球數變成 n 顆(已經 >= n 就不變)。新球從「最高的那顆」出發,方向左右散開
+  const splitBalls = n => {
+    if (!launched) { pendingBalls = Math.max(pendingBalls, n); return; }
+    const OFF = [0.3, -0.3, 0.6, -0.6, 0.9, -0.9];
+    const src = balls.reduce((a, b) => (b.y < a.y ? b : a), balls[0]);
+    const sp = curSpd(), base = Math.atan2(src.vy, src.vx);
+    for (let k = 0; balls.length < n; k++) {
+      let vx = sp * Math.cos(base + OFF[k % OFF.length]), vy = sp * Math.sin(base + OFF[k % OFF.length]);
+      if (Math.abs(vy) < 0.25 * sp) { vy = Math.sign(vy || 1) * 0.25 * sp; const m = Math.hypot(vx, vy); vx *= sp / m; vy *= sp / m; }
+      balls.push({ x: src.x, y: src.y, w: BS, h: BS, vx, vy, tr: [] });
+    }
+  };
+  const applySk = type => {
+    const c = SK_COL[type];
+    if (type === 1) skl.wide = SK_TIME.wide;
+    else if (type === 2) { if (skl.slow <= 0 && launched) { balls.forEach(b => { b.vx *= SLOW; b.vy *= SLOW; }); } skl.slow = SK_TIME.slow; }
+    else if (type === 3) skl.pierce = SK_TIME.pierce;
+    else if (type === 4) skl.shield = true;
+    else if (type === 5) { lives = Math.min(5, lives + 1); hud(); }
+    else if (type >= 6) splitBalls(type - 4);   // 6..10 -> 2..6 顆球
+    ring(paddle.x + paddle.w / 2, paddle.y, [c[0], c[1], c[2], 1], 130, 0.5);
+    doFlash(c, 0.18);
+    beep(660, 0.08, 'sine', 0.05); setTimeout(() => beep(990, 0.12, 'sine', 0.05), 70);
+  };
+  const burst = b => {
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2, s = 80 + Math.random() * 160;
+      parts.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.5, max: 0.5, color: b.color });
+    }
+    if (parts.length > 150) parts.splice(0, parts.length - 150);
+  };
+  // Phase 8: 3D lighting + state animations
+  const dying = [], rings = [], trail = [];
+  let shake = 0, flashA = 0, flashC = [1, 1, 1], pauseA = 0, overT0 = 0, bnState = '';
+  const overlay = document.getElementById('o'), wrap = document.getElementById('w');
+  const ease = x => { x = Math.min(1, Math.max(0, x)); const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  const ring = (x, y, color, max = 120, dur = 0.5) => {
+    rings.push({ x, y, color, max, dur, t0: performance.now() / 1000 });
+    if (rings.length > 12) rings.shift();
+  };
+  const doFlash = (c, a) => { flashC = c; flashA = a; };
+  const banner = (title, sub, fade, cls) => {   // cls:額外的 class,例如 'e3'(英文 3D 字)、'e3 gold'
+    overlay.innerHTML = '';
+    if (!title) return;
+    void overlay.offsetWidth;
+    overlay.innerHTML = `<div class="bn${fade ? ' fade' : ''}${cls ? ' ' + cls : ''}"><b>${title}</b><span>${sub}</span></div>`;
+  };
+  const celebrate = () => {
+    doFlash([1, 0.95, 0.7], 0.35);
+    shake = 6;
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2, s = 120 + Math.random() * 380, h = Math.random() * 6.28;
+      parts.push({ x: W / 2, y: H / 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 160, life: 1.3, max: 1.3, color: [0.5 + 0.5 * Math.sin(h), 0.5 + 0.5 * Math.sin(h + 2.1), 0.5 + 0.5 * Math.sin(h + 4.2), 1] });
+    }
+    ring(W / 2, H / 2, [1, 0.9, 0.5, 1], 520, 0.9);
+    ring(W / 2, H / 2, [0.5, 0.8, 1, 1], 380, 0.7);
+  };
+  const syncBanner = () => {
+    const st = !started ? 'title' : paused ? 'pause' : cleared ? 'clear' : over ? 'over' : 'play';
+    if (st === bnState) return;
+    const prev = bnState;
+    bnState = st;
+    if (st === 'title') banner('BREAKOUT', 'Tap or press Space to start');
+    else if (st === 'pause') banner('PAUSED', 'Tap to resume');
+    else if (st === 'clear') { banner(`Level ${level} Clear`, `Score ${score} · Tap to continue`, false, 'e3 gold'); celebrate(); }
+    else if (st === 'over' && bricks.length === 0) { banner('YOU WIN!', `All ${MAX_LEVEL} levels cleared · Score ${score} · Tap to play again`); celebrate(); }
+    else if (st === 'over') { banner('GAME OVER', `Score ${score} · Tap to restart`); overT0 = performance.now() / 1000; shake = 8; doFlash([1, 0.1, 0.1], 0.3); }
+    else if (prev === 'pause') banner('');
+    else banner(`Level ${level}`, '', true, 'e3');
+  };
+  let muted = false, ac = null;
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') muted = !muted; });
+  let lastBeep = 0;
+  const beep = (f, d = 0.06, type = 'square', vol = 0.04) => {
+    if (muted) return;
+    if (gs > 4) { const nw = performance.now(); if (nw - lastBeep < 60) return; lastBeep = nw; }
+    try {
+      ac = ac || new AudioContext();
+      if (ac.state === 'suspended') ac.resume();
+      const o = ac.createOscillator(), gn = ac.createGain(), t = ac.currentTime;
+      o.type = type; o.frequency.value = f;
+      gn.gain.setValueAtTime(vol, t);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(gn); gn.connect(ac.destination);
+      o.start(t); o.stop(t + d);
+    } catch (e) {}
+  };
+  // ---- 背景音樂:Am - F - C - G 循環,貝斯 + 和弦墊音 + 琶音 + 隨機旋律,100 BPM ----
+  let musicOn = true, musicGain = null, musicTimer = 0, mStep = 0, mNext = 0, musicLast = -1;
+  const MIDI = n => 440 * Math.pow(2, (n - 69) / 12);
+  const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
+  const BASS = [45, 41, 36, 43];
+  const SCALE = [69, 72, 74, 76, 79, 81, 84];
+  const ARP = [0, 1, 2, 1, 0, 1, 2, 1];
+  const STEP = 60 / 100 / 2;
+  const ensureAC = () => {
+    try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); } catch (e) {}
+    return ac;
+  };
+  const mnote = (hz, t, dur, type, vol, atk = 0.01) => {
+    const o = ac.createOscillator(), g2 = ac.createGain();
+    o.type = type; o.frequency.value = hz;
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(vol, t + atk);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g2); g2.connect(musicGain);
+    o.start(t); o.stop(t + dur + 0.05);
+  };
+  const musicStep = (st, t) => {
+    const bar = Math.floor(st / 8), ci = bar % 4, pos = st % 8, ch = CHORDS[ci];
+    if (pos === 0) {
+      mnote(MIDI(BASS[ci]), t, 2.0, 'triangle', 0.10, 0.02);
+      ch.forEach(n => mnote(MIDI(n), t, 2.3, 'sine', 0.028, 0.5));
+    }
+    if (pos === 4) mnote(MIDI(BASS[ci] + 7), t, 0.9, 'triangle', 0.06, 0.02);
+    mnote(MIDI(ch[ARP[pos]] + 12), t, 0.4, 'triangle', 0.04, 0.005);
+    if (pos % 2 === 0 && Math.random() < (bar % 8 >= 4 ? 0.55 : 0.3))
+      mnote(MIDI(SCALE[Math.floor(Math.random() * SCALE.length)]), t, 0.7, 'sine', 0.045, 0.02);
+  };
+  const musicTick = () => {
+    if (!ac || !musicOn || ac.state !== 'running') return;
+    if (mNext < ac.currentTime) mNext = ac.currentTime + 0.05;
+    while (mNext < ac.currentTime + 0.5) { musicStep(mStep++, mNext); mNext += STEP; }
+  };
+  const startMusic = () => {
+    if (!ensureAC()) return;
+    if (!musicGain) { musicGain = ac.createGain(); musicGain.gain.value = 0; musicGain.connect(ac.destination); musicLast = -1; }
+    if (!musicTimer) { mNext = ac.currentTime + 0.15; musicTimer = setInterval(musicTick, 100); }
+  };
+  const muBtn = document.getElementById('mu');
+  const setMusic = on => {
+    musicOn = on;
+    muBtn.textContent = on ? 'Music: On' : 'Music: Off';
+    muBtn.classList.toggle('on', on);
+    muBtn.setAttribute('aria-pressed', on);
+    if (on) startMusic();
+  };
+  muBtn.addEventListener('click', () => { setMusic(!musicOn); muBtn.blur(); });
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'n') setMusic(!musicOn); });
+  // 瀏覽器要求使用者互動後才能播放聲音:第一次點擊 / 按鍵 / 觸控時啟動
+  ['pointerup', 'keydown', 'click', 'touchend'].forEach(ev => addEventListener(ev, () => { if (musicOn) startMusic(); }, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume(); });
+  // 全螢幕(F 鍵 / 按鈕)
+  const fsBtn = document.getElementById('fs'), fsEl = document.getElementById('main');
+  const reqFS = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
+  if (!reqFS) fsBtn.style.display = 'none';
+  const toggleFS = () => {
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { const r = reqFS.call(fsEl); if (r && r.catch) r.catch(() => {}); }
+    } catch (e) {}
+  };
+  fsBtn.addEventListener('click', () => { toggleFS(); fsBtn.blur(); });
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'f' && reqFS) toggleFS(); });
+  const stick = () => { ball.x = paddle.x + paddle.w / 2 - BS / 2; ball.y = paddle.y - BS; };
+  const launch = () => {
+    if (menuOpen) return;
+    if (paused) { togglePause(); return; }
+    if (launched) return;
+    if (over) { newGame(); return; }
+    if (cleared) { nextLevel(); return; }
+    started = true;
+    launched = true;
+    ring(ball.x + BS / 2, ball.y + BS / 2, [0.6, 0.8, 1, 1], 100, 0.45);
+    hud();
+    const a = (Math.random() - 0.5) * 0.6;
+    ball.vx = curSpd() * Math.sin(a);
+    ball.vy = -curSpd() * Math.cos(a);
+    if (pendingBalls > 1) { const n = pendingBalls; pendingBalls = 0; splitBalls(n); }
+  };
+  addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { launch(); e.preventDefault(); } });
+  const stepBall = (bl, h) => {
+    if (!balls.includes(bl)) return;
+    bl.x += bl.vx * h;
+    bl.y += bl.vy * h;
+    if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); beep(220, 0.04); }
+    if (bl.x + BS > W) { bl.x = W - BS; bl.vx = -Math.abs(bl.vx); beep(220, 0.04); }
+    if (bl.y < 0) { bl.y = 0; bl.vy = Math.abs(bl.vy); beep(220, 0.04); }
+    if (bl.vy > 0 && bl.x + BS > paddle.x && bl.x < paddle.x + paddle.w &&
+        bl.y + BS > paddle.y && bl.y + BS < paddle.y + paddle.h + 10) {
+      const t = Math.max(-1, Math.min(1, (bl.x + BS / 2 - (paddle.x + paddle.w / 2)) / (paddle.w / 2)));
+      const a = t * 1.05; // 最大約 60°
+      bl.vx = curSpd() * Math.sin(a);
+      bl.vy = -curSpd() * Math.cos(a);
+      bl.y = paddle.y - BS;
+      beep(330, 0.05);
+      paddle.hit = 1;
+      ring(bl.x + BS / 2, paddle.y, [0.7, 0.85, 1, 1], 90, 0.4);
+    }
+    // 磚塊碰撞:依最小穿透軸決定反彈方向,每次最多打掉一塊;穿透狀態則不反彈、一路打穿
+    const hitBrick = (b, i) => {
+      const sx = HIT_SFX[b.hp - 1];
+      b.hp--;
+      if (b.hp > 0) {
+        // 沒打壞:降一級、換色、閃一下(只有這塊磚會被球的光照亮)
+        b.color = HP_COLORS[b.hp - 1];
+        b.hitT = performance.now() / 1000;
+        score += 5;
+        shake = Math.max(shake, 1.2);
+        ring(b.x + b.w / 2, b.y + b.h / 2, b.color, 40, 0.25);
+        beep(sx.f, sx.d, sx.t, sx.v);
+      } else {
+        score += b.max * 10;
+        bricks.splice(i, 1);
+        burst(b);
+        dying.push({ ...b, t0: performance.now() / 1000 });
+        shake = Math.max(shake, 2.5);
+        ring(b.x + b.w / 2, b.y + b.h / 2, b.color, 70, 0.35);
+        beep(sx.f * 2, sx.d * 1.6, sx.t, sx.v * 1.2);
+        setTimeout(() => beep(sx.f * 3, 0.08, 'sine', 0.035), 45);
+        if (b.sk) {
+          drops.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, type: b.sk });
+          ring(b.x + b.w / 2, b.y + b.h / 2, [...SK_COL[b.sk], 1], 110, 0.5);
+        }
+      }
+    };
+    let anyHit = false;
+    if (skl.pierce > 0) {
+      const nowS = performance.now() / 1000;
+      for (let i = bricks.length - 1; i >= 0; i--) {
+        const b = bricks[i];
+        if (bl.x + BS > b.x && bl.x < b.x + b.w && bl.y + BS > b.y && bl.y < b.y + b.h && !(nowS - (b.pt || -1) < 0.12)) {
+          b.pt = nowS; b.hp = 1; hitBrick(b, i); anyHit = true;
+        }
+      }
+    } else {
+      for (let i = 0; i < bricks.length; i++) {
+        const b = bricks[i];
+        if (bl.x + BS > b.x && bl.x < b.x + b.w && bl.y + BS > b.y && bl.y < b.y + b.h) {
+          const ox = Math.min(bl.x + BS - b.x, b.x + b.w - bl.x);
+          const oy = Math.min(bl.y + BS - b.y, b.y + b.h - bl.y);
+          // 反彈並把球推出磚塊,避免連續重複碰撞同一塊
+          if (ox < oy) { const l = bl.x + BS / 2 < b.x + b.w / 2; bl.vx = l ? -Math.abs(bl.vx) : Math.abs(bl.vx); bl.x += l ? -ox : ox; }
+          else { const up = bl.y + BS / 2 < b.y + b.h / 2; bl.vy = up ? -Math.abs(bl.vy) : Math.abs(bl.vy); bl.y += up ? -oy : oy; }
+          hitBrick(b, i); anyHit = true;
+          break;
+        }
+      }
+    }
+    if (anyHit) {
+      if (launched && !bricks.length) { launched = false; if (level >= MAX_LEVEL) over = true; else cleared = true; collapseBalls(); beep(660, 0.1); setTimeout(() => beep(880, 0.18), 120); }
+      hud();
+    }
+    // 護盾:球掉到底部時彈回一次
+    if (skl.shield && bl.vy > 0 && bl.y + BS > H - 10) {
+      skl.shield = false; bl.vy = -Math.abs(bl.vy); bl.y = H - 10 - BS;
+      ring(bl.x + BS / 2, H - 8, [0.4, 1, 0.5, 1], 150, 0.5); beep(520, 0.1, 'sine', 0.06);
+    }
+    if (bl.y > H) {
+      if (balls.length > 1) {
+        // 還有別的球:這顆直接消失,不扣命
+        balls.splice(balls.indexOf(bl), 1);
+        if (bl === ball) ball = balls[0];
+        ring(bl.x + BS / 2, H - 10, [1, 0.6, 0.3, 1], 90, 0.4); beep(180, 0.12, 'sawtooth', 0.04);
+        return;
+      }
+      launched = false;
+      lives--;
+      resetSk();
+      beep(110, 0.3, 'sawtooth');
+      shake = 9;
+      doFlash([1, 0.15, 0.1], 0.45);
+      ring(bl.x + BS / 2, H - 10, [1, 0.3, 0.2, 1], 160, 0.6);
+      if (lives <= 0) over = true;
+      hud();
+    }
+  };
+
+  const stepAll = h => { for (const bl of balls.slice()) stepBall(bl, h); };
+
+  // AI:找出最快會落到板子高度、且還沒錯過的膠囊(td = 到達板子的遊戲秒數)
+  const aiDrop = () => {
+    let best = null, bt = 1e9;
+    for (const d of drops) { const td = (paddle.y - 10 - d.y) / 150; if (td >= -0.05 && td < bt) { bt = td; best = d; } }
+    return best ? { d: best, td: Math.max(0, bt) } : null;
+  };
+  // ---- 天氣:永遠自動,每 10 秒依序切換 晴天 → 下雨 → 下雪 → 濃霧,強度平滑漸變 ----
+  const WX = { clear: [0, 0, 0], rain: [1, 0, 0], snow: [0, 1, 0], fog: [0, 0, 1] };
+  const WX_CYCLE = ['clear', 'rain', 'snow', 'fog'], WX_PERIOD = 10;
+  const wxCur = [0, 0, 0];
+  let wxName = 'clear', wxAutoT = WX_PERIOD, wxIdx = 0;
+  // ---- 背景角色:動物 / 行人會隨機 走路 / 跑步 / 停下(動物還會快跑衝刺一段距離),車子各自加減速並保持車距 ----
+  // 結果每幀以 uniform act[16] 傳給 shader:(x, 腿部相位, 擺腿幅度, 跑步程度;動物第 4 欄固定 0)
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const laneX = (ph, dir) => dir > 0 ? ph * 960 - 80 : 880 - ph * 960;
+  const pick = pr => { let r = Math.random(), acc = 0; for (const k in pr) { acc += pr[k]; if (r < acc) return k; } return 'walk'; };
+  const P_ANIMAL = { walk: 0.25, run: 0.40, dash: 0.22, stop: 0.13 };  // 動物跑步比較頻繁:跑步 + 衝刺 共 62%
+  const P_PERSON = { walk: 0.60, run: 0.20, stop: 0.20 };
+  const P_JOGGER = { walk: 0.30, run: 0.60, stop: 0.10 };
+  const DUR = { walk: [1.5, 3.5], run: [2, 4.5], stop: [1, 2.5] }, DUR_P = { walk: [3, 8], run: [2, 5], stop: [1.5, 4] };
+  const mkA = (ph, dir, walk, rate, o) => Object.assign({ x: laneX(ph, dir), dir, walk, rate, mode: 'walk', tm: rnd(0.5, 3), spd: walk, rf: 1, amp: 1, run: 0, phase: Math.random() * 6.28, left: 0 }, o);
+  const actors = [
+    mkA(0.30, 1, 5, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] }),         // 0 乳牛
+    mkA(0.62, -1, 4, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] }),        // 1 棕牛
+    mkA(0.45, 1, 6, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),         // 2 綿羊
+    mkA(0.50, 1, 5.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),       // 3 綿羊
+    mkA(0.80, -1, 6.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),      // 4 綿羊
+    mkA(0.20, 1, 13, 5.5, { pr: P_PERSON }),                                     // 5 行人
+    mkA(0.60, -1, 10, 5.0, { pr: P_PERSON }),                                    // 6 行人
+    mkA(0.35, 1, 9, 5.0, { pr: P_PERSON }),                                      // 7 家長
+    mkA(0.35 + 22 / 960, 1, 9, 6.5, { follow: 7 }),                              // 8 小孩:跟著家長
+    mkA(0.85, 1, 12, 5.5, { pr: P_JOGGER, mode: 'run' }),                        // 9 慢跑者
+    mkA(0.40, 1, 18, 9.0, { animal: true, runK: 2.8, dashD: [150, 280] }),        // 10 小狗
+  ];
+  const mkCar = (ph, dir) => ({ x: laneX(ph, dir), dir, v: rnd(40, 100), tgt: rnd(30, 120), tm: rnd(2, 8) });
+  const cars = [mkCar(0.55, -1), mkCar(0.15, -1), mkCar(0.12, 1), mkCar(0.62, 1)];   // act 11..14;同一車道兩台
+  // Tesla Roadster:近車道(往右)上跑得比其他車快的紅色跑車。追上前車(距離 < 130 px)時用火箭推進器衝刺、飛起來越過去再落地
+  // 騰空高度由「相對前車的位置」決定(正好在前車正上方時最高),不論前車快慢都能越過;同車道連續兩台車時會一路飛過去
+  const mkRoadster = (ph, dir, laneCars, jh) => ({ x: laneX(ph, dir), dir, v: 150, tgt: 150, tm: rnd(3, 7), jump: false, lift: 0, tilt: 0, fl: 0, lane: laneCars, jh });
+  const roadsters = [mkRoadster(0.35, 1, [cars[2], cars[3]], 52), mkRoadster(0.80, -1, [cars[0], cars[1]], 44)];   // act 15(近車道,往右)、act 19(遠車道,往左,縮放 0.82 所以跳得較低)
+  const wrapD = d => { d %= 960; if (d > 480) d -= 960; else if (d < -480) d += 960; return d; };
+  const JUMP_D = 130;
+  // ---- Falcon Heavy:停在左側發射台,點火 → 飛向右上方遠方 → 原路(尾部朝前)降落 → 被機械臂夾住回收 ----
+  // 軌跡以進度 k(0 = 發射台,1 = 遠方消失點)參數化;上升與下降走同一條路徑,下降時時間反向
+  const FH = { st: 'idle', t: 0, wait: 4, tau: 0, hh: 0, fl: 0, lg: 0, arm: 1, smoke: 0, x: PAD_X, y: PAD_Y, ang: 0, s: 1, al: 1 };
+  const FH_T = { open: 1.6, ignite: 2.8, up: 15, away: 2.5, down: 17, catch: 1.8, settle: 1.5 }, FH_HOVER = 10;
+  const sm01 = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+  const fhX = k => PAD_X + 640 * Math.pow(k, 2.2), fhY = k => PAD_Y - 470 * (1 - Math.pow(1 - k, 1.8));
+  // 起飛先近乎垂直往上,再逐漸轉向右上遠方(傾角 = 前進方向,0 = 垂直、90° = 水平)
+  const fhAng = k => { k = Math.min(1, k); return Math.atan2(1408 * Math.pow(k, 1.2), 846 * Math.pow(1 - k, 0.8)); };
+  const fhS = k => 1 / (1 + 12 * Math.pow(k, 1.6));
+  const goFH = st => { FH.st = st; FH.t = 0; };
+  const stepRocket = dt => {
+    const R = FH;
+    R.t += dt;
+    let lgT = 0;
+    if (R.st === 'idle') { R.arm = 1; R.tau = 0; R.hh = 0; R.fl = 0; if (R.t > R.wait) goFH('open'); }
+    else if (R.st === 'open') { R.arm = 1 - sm01(R.t / FH_T.open); if (R.t > FH_T.open) goFH('ignite'); }
+    else if (R.st === 'ignite') { R.arm = 0; R.fl = sm01(R.t / FH_T.ignite); if (R.t > FH_T.ignite) goFH('up'); }
+    else if (R.st === 'up') { R.tau = Math.min(1, Math.pow(R.t / FH_T.up, 2)); R.fl = 1; if (R.t >= FH_T.up) goFH('away'); }
+    else if (R.st === 'away') { R.tau = 1; R.fl = 0; if (R.t > FH_T.away) { goFH('down'); R.hh = FH_HOVER; } }
+    else if (R.st === 'down') {
+      const u = Math.min(1, R.t / FH_T.down);
+      R.tau = (1 - u) * (1 - u);                                   // 原路折返,到達發射台時速度降到 0
+      const fT = R.tau < 0.55 ? 0.30 + 0.60 * (R.tau / 0.55) : 0;   // 落地燃燒:接近地面才點火
+      R.fl += (fT - R.fl) * Math.min(1, dt * 6);
+      lgT = R.tau < 0.4 ? 1 : 0;
+      if (u >= 1) goFH('catch');
+    }
+    else if (R.st === 'catch') { R.arm = sm01(R.t / 1.4); R.fl = 0.3 * (1 - sm01((R.t - 0.5) / 0.4)); if (R.t > FH_T.catch) goFH('settle'); }
+    else if (R.st === 'settle') { R.arm = 1; R.fl = 0; R.hh = FH_HOVER * (1 - sm01(R.t / FH_T.settle)); if (R.t > FH_T.settle) { goFH('idle'); R.wait = rnd(8, 12); } }
+    R.lg += (lgT - R.lg) * Math.min(1, dt * (lgT ? 2.5 : 1.2));
+    R.x = fhX(R.tau); R.y = fhY(R.tau) - R.hh; R.ang = fhAng(R.tau); R.s = fhS(R.tau);
+    R.al = 1 - sm01((R.tau - 0.86) / 0.14);
+    if (R.tau < 0.05 && R.fl > 0.05) { R.x += (Math.random() - 0.5) * 0.8 * R.fl; R.y += (Math.random() - 0.5) * 0.5 * R.fl; }   // 點火震動
+    const alt = PAD_Y - R.y;
+    const sT = R.fl * Math.max(0, 1 - alt / 110);
+    R.smoke += (sT - R.smoke) * Math.min(1, dt * (sT > R.smoke ? 3 : 0.6));
+    actU.set([R.x, R.y, R.ang, R.fl], 16 * 4);
+    actU.set([R.s, R.al, R.smoke, R.lg], 17 * 4);
+    actU.set([R.arm, 0, 0, 0], 18 * 4);
+  };
+  const actU = new Float32Array(80);
+  const wrapX = a => { if (a.dir > 0 && a.x > 880) a.x -= 960; else if (a.dir < 0 && a.x < -80) a.x += 960; };
+  const stepActors = dt => {
+    for (const a of actors) {
+      if (a.follow !== undefined) continue;
+      if (a.mode === 'dash') { if (a.left <= 0) a.tm = 0; } else a.tm -= dt;   // 衝刺:跑完指定距離才結束
+      if (a.tm <= 0) {
+        a.mode = pick(a.animal ? P_ANIMAL : a.pr);
+        if (a.mode === 'dash') { a.left = rnd(a.dashD[0], a.dashD[1]); a.tm = 1; }
+        else { const d = (a.animal ? DUR : DUR_P)[a.mode]; a.tm = rnd(d[0], d[1]); }
+      }
+      const runK = a.animal ? a.runK : (a.pr === P_JOGGER ? 2.5 : 2.4);
+      let ts = a.walk, tr = 1, ta = 1, tRun = 0;
+      if (a.mode === 'run') { ts = a.walk * runK; tr = a.animal ? 2.6 : 2.0; ta = 1.4; tRun = 1; }
+      else if (a.mode === 'stop') { ts = 0; tr = 0.25; ta = 0; }
+      else if (a.mode === 'dash') { ts = a.walk * a.runK * 2; tr = 4.2; ta = 1.7; }   // 快跑:約跑步的 2 倍速
+      const k = Math.min(1, dt * 4);
+      a.spd += (ts - a.spd) * k; a.rf += (tr - a.rf) * k; a.amp += (ta - a.amp) * Math.min(1, dt * 6); a.run += (tRun - a.run) * Math.min(1, dt * 3);
+      a.phase += a.rate * a.rf * dt;
+      a.x += a.dir * a.spd * dt; wrapX(a);
+      if (a.mode === 'dash') a.left -= a.spd * dt;
+    }
+    for (const a of actors) if (a.follow !== undefined) {   // 小孩跟家長同步:同一時間走、跑、停
+      const p = actors[a.follow];
+      a.x = p.x + 22; if (a.x > 880) a.x -= 960;
+      a.amp = p.amp; a.run = p.run; a.phase += a.rate * p.rf * dt;
+    }
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i], ld = cars[i ^ 1];                    // 同車道前後兩台互為前車
+      c.tm -= dt;
+      if (c.tm <= 0) { c.tgt = Math.random() < 0.3 ? rnd(25, 50) : rnd(55, 130); c.tm = rnd(3, 9); }   // 有快有慢
+      const gap = (((ld.x - c.x) * c.dir) % 960 + 960) % 960;
+      let tgt = c.tgt;
+      if (gap < 160) tgt = Math.min(tgt, Math.max(0, ld.v + (gap - 100) * 1.2));   // 跟車:太近就減速
+      c.v += Math.max(-90 * dt, Math.min(45 * dt, tgt - c.v));
+      if (gap < 95) c.v = Math.min(c.v, ld.v);
+      c.x += c.dir * c.v * dt; wrapX(c);
+    }
+    for (const [ri, r] of roadsters.entries()) {   // Tesla Roadster(兩條車道各一台;「前方」依該車行進方向 r.dir 判斷)
+      const lane = r.lane;
+      r.tm -= dt;
+      if (r.tm <= 0) { r.tgt = rnd(140, 175); r.tm = rnd(4, 9); }
+      const rel = L => wrapD((r.x - L.x) * r.dir);                   // < 0:在前車後方;> 0:已在前車前方
+      const ur = L => (rel(L) + JUMP_D) / (2 * JUMP_D);              // 0 = 剛進入前車後方 130 px,0.5 = 正好在前車上方,1 = 已越過前車 130 px
+      const near = lane.filter(L => { const u = ur(L); return u > 0 && u < 1; });
+      if (!r.jump) r.jump = near.some(L => rel(L) < 0);              // 追到前車後方 130 px 內就起飛
+      else if (!near.length) r.jump = false;                          // 前面沒有車了就落地(連續兩台車時會一路飛過去)
+      let tgt = r.tgt, acc = 45;
+      if (r.jump) { tgt = Math.max(r.tgt, ...near.map(L => L.v + 150)); acc = 320; }   // 火箭推進:快速加速越過前車
+      r.v += Math.max(-90 * dt, Math.min(acc * dt, tgt - r.v));
+      r.x += r.dir * r.v * dt; wrapX(r);
+      let lift = 0, tilt = 0;
+      if (r.jump) for (const L of lane) {
+        const u = ur(L);
+        if (u > 0 && u < 1) {
+          const sn = Math.sin(Math.PI * u), h = r.jh * sn;
+          if (h > lift) { lift = h; tilt = 0.30 * Math.cos(Math.PI * u) * Math.min(1, 5 * sn); }   // 起飛抬頭、落地低頭
+        }
+      }
+      r.lift = lift; r.tilt += (tilt - r.tilt) * Math.min(1, dt * 10);
+      r.fl += ((r.jump ? 1 : 0) - r.fl) * Math.min(1, dt * 8);
+      actU.set([r.x, r.lift, r.tilt, r.fl], (ri === 0 ? 15 : 19) * 4);
+    }
+    actors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.animal ? 0 : a.run], i * 4); });
+    cars.forEach((c, i) => { actU[(11 + i) * 4] = c.x; });
+    stepRocket(dt);
+  };
+  let last = performance.now();
+  const frame = now => {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    const sdt = dt * gs; // 遊戲時間 = 真實時間 x 速度倍率
+    wxAutoT -= dt;
+    if (wxAutoT <= 0) { wxAutoT += WX_PERIOD; wxIdx = (wxIdx + 1) % WX_CYCLE.length; wxName = WX_CYCLE[wxIdx]; }
+    { const tg = WX[wxName], k = Math.min(1, dt * 1.0); for (let i = 0; i < 3; i++) wxCur[i] += (tg[i] - wxCur[i]) * k; }
+    stepActors(dt);
+    let v = 0;
+    if (ai) {
+      if (!paused) {
+        const maxStep = 650 * sdt;
+        let target = paddle.x;
+        // 多球時追「最快落到板子」的那顆;全都在上升就追最低的那顆
+        let tb = balls[0], bestT = 1e9;
+        for (const b of balls) { if (b.vy > 0) { const q = (paddle.y - BS - b.y) / b.vy; if (q < bestT) { bestT = q; tb = b; } } }
+        if (bestT === 1e9) tb = balls.reduce((a, b) => (b.y > a.y ? b : a), balls[0]);
+        if (launched) {
+          aiT = 0;
+          if (tb.vy > 0) {
+            if (!aiPicked) { aiAim = (Math.random() - 0.5) * 1.1; aiPicked = true; }
+            // 預測球落到板子高度時的 x(含牆壁反彈)
+            const tt = Math.max(0, (paddle.y - BS - tb.y) / tb.vy);
+            const R = W - BS;
+            let px = (tb.x + tb.vx * tt) % (2 * R);
+            if (px < 0) px += 2 * R;
+            if (px > R) px = 2 * R - px;
+            target = px + BS / 2 - aiAim * paddle.w / 2 - paddle.w / 2;
+            // 來得及的話先去接膠囊:先到膠囊、再趕回球的落點,兩段都要在板速 650 px/s 內完成
+            const c = aiDrop();
+            if (c) {
+              const half = paddle.w / 2, tolD = half + 19 - 6, tolB = half - 10;
+              const pcx = paddle.x + half, bcx = target + half;
+              if (c.td < tt && Math.max(0, Math.abs(pcx - c.d.x) - tolD) <= 650 * c.td &&
+                  Math.max(0, Math.abs(c.d.x - bcx) - tolD - tolB) <= 650 * (tt - c.td)) {
+                target = c.d.x + Math.sign(bcx - c.d.x) * Math.min(tolD * 0.8, Math.abs(bcx - c.d.x)) - half;
+              }
+            }
+          } else {
+            aiPicked = false;
+            target = tb.x + BS / 2 - paddle.w / 2;
+            target = paddle.x + (target - paddle.x) * 0.5;
+            const c = aiDrop();   // 球在上升時有膠囊就直接去接
+            if (c) target = c.d.x - paddle.w / 2;
+          }
+        } else {
+          aiT += sdt;
+          aiPicked = false;
+          target = W / 2 - paddle.w / 2;
+          if (!over && !cleared) { const c = aiDrop(); if (c) target = c.d.x - paddle.w / 2; }
+          if (over) { if (aiT > 2.5) { aiT = 0; newGame(); } }
+          else if (cleared) { if (aiT > 1.8) { aiT = 0; nextLevel(); } }
+          else if (started && aiT > 0.9) { aiT = 0; launch(); }   // 標題畫面:AI 也要等使用者第一次點擊 / 按鍵才開始
+        }
+        const d = target - paddle.x;
+        paddle.x += Math.max(-maxStep, Math.min(maxStep, d));
+      }
+    } else {
+      for (const k of keys) v += dir[k];
+      paddle.x += v * 650 * sdt;
+    }
+    clampPaddle();
+    if (launched && !paused) {
+      const n = Math.ceil(sdt / (1 / 120));
+      for (let i = 0; i < n; i++) stepAll(sdt / n);
+    }
+    if (!launched) stick();
+    // 技能計時、板子寬度漸變、掉落膠囊
+    if (!paused) {
+      if (launched) {
+        skl.wide = Math.max(0, skl.wide - sdt); skl.pierce = Math.max(0, skl.pierce - sdt);
+        if (skl.slow > 0) { skl.slow -= sdt; if (skl.slow <= 0) { skl.slow = 0; balls.forEach(b => { b.vx /= SLOW; b.vy /= SLOW; }); } }
+      }
+      const tw = skl.wide > 0 ? PADDLE_WIDE : PADDLE_W;
+      if (Math.abs(paddle.w - tw) > 0.4) { const nw = paddle.w + (tw - paddle.w) * Math.min(1, dt * 8); paddle.x -= (nw - paddle.w) / 2; paddle.w = nw; clampPaddle(); }
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i];
+        d.y += 150 * sdt;
+        if (!over && d.y + 10 > paddle.y && d.y - 10 < paddle.y + paddle.h && d.x + 19 > paddle.x && d.x - 19 < paddle.x + paddle.w) { applySk(d.type); drops.splice(i, 1); }
+        else if (d.y > H + 24) drops.splice(i, 1);
+      }
+    }
+    if (!paused) for (const p of parts) { p.x += p.vx * sdt; p.y += p.vy * sdt; p.vy += 600 * sdt; p.life -= sdt; }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
+    const fx = parts.map(p => {
+      const k = Math.max(0, p.life / p.max), s = 2 + 4 * k;
+      const g2 = s * 3;
+      return { x: p.x - g2 / 2, y: p.y - g2 / 2, w: g2, h: g2, color: [p.color[0], p.color[1], p.color[2], k * 1.4], kind: 3 };
+    });
+    // ---- scene: background, lit solids, glows, overlays ----
+    const t = now / 1000;
+    const follow = started && !over && !cleared;
+    const bx = ball.x + BS / 2, by = ball.y + BS / 2;
+    const lx = follow ? bx : W / 2 + Math.cos(t * 0.9) * 320;
+    const ly = follow ? by : 220 + Math.sin(t * 1.3) * 140;
+    paddle.hit = Math.max(0, (paddle.hit || 0) - dt * 4);
+    flashA = Math.max(0, flashA - dt * 1.8);
+    shake *= Math.pow(0.002, dt);
+    wrap.style.transform = shake > 0.3 ? `translate(${((Math.random() - 0.5) * shake).toFixed(1)}px, ${((Math.random() - 0.5) * shake).toFixed(1)}px)` : '';
+    pauseA += ((paused ? 1 : 0) - pauseA) * Math.min(1, dt * 10);
+    if (musicGain) {
+      const mt = (muted || !musicOn) ? 0 : (paused ? 0.3 : 1); // 暫停時降低音量
+      if (mt !== musicLast) { musicLast = mt; musicGain.gain.setTargetAtTime(mt * 0.45, ac.currentTime, 0.2); }
+    }
+    if (launched && !paused) balls.forEach(b => { (b.tr = b.tr || []).push({ x: b.x + BS / 2, y: b.y + BS / 2 }); if (b.tr.length > 14) b.tr.shift(); });
+    else if (!launched) balls.forEach(b => { if (b.tr) b.tr.length = 0; });
+
+    const scene = [{ x: 0, y: 0, w: W, h: H, color: [0, 0, 0, 1], kind: 4 }];
+    const drawn = [];
+    bricks.forEach((b, i) => {
+      const la = b.hitT === undefined ? 0 : Math.max(0, 1 - (t - b.hitT) / 0.5);
+      const k = b.born === undefined ? 1 : ease((t - b.born) / 0.5);
+      let dy = -(1 - k) * 90, sc = k, col = [b.color[0], b.color[1], b.color[2], BRICK_A];
+      const fk = b.hitT === undefined ? 0 : Math.max(0, 1 - (t - b.hitT) / 0.22);
+      if (fk > 0) { col = [col[0] + (1 - col[0]) * fk * 0.75, col[1] + (1 - col[1]) * fk * 0.75, col[2] + (1 - col[2]) * fk * 0.75, BRICK_A + (1 - BRICK_A) * fk]; sc *= 1 + 0.12 * fk; }
+      if (over) {
+        const f = Math.min(1, Math.max(0, (t - overT0 - (i % 10) * 0.04) / 0.9));
+        dy += f * f * 140;
+        sc *= 1 - 0.4 * f;
+        const gr = (col[0] + col[1] + col[2]) / 3 * 0.5;
+        col = [col[0] + (gr - col[0]) * f, col[1] + (gr - col[1]) * f, col[2] + (gr - col[2]) * f, BRICK_A];
+      }
+      if (sc <= 0.02) return;
+      const w = b.w * sc, h = b.h * sc;
+      drawn.push({ x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2 + dy, w, h, color: col, kind: 10 * (b.sk || 0) + 0.49 * la, sh: 28, sp: 0.55, sd: b.seed + 100 * b.hp });
+    });
+    for (let i = dying.length - 1; i >= 0; i--) {
+      const d = dying[i], p = (t - d.t0) / 0.3;
+      if (p >= 1) { dying.splice(i, 1); continue; }
+      const sc = 1 - p * p, w = d.w * sc, h = d.h * sc, q = 1 - p;
+      drawn.push({ x: d.x + (d.w - w) / 2, y: d.y + (d.h - h) / 2, w, h, color: [d.color[0] + (1 - d.color[0]) * q, d.color[1] + (1 - d.color[1]) * q, d.color[2] + (1 - d.color[2]) * q, BRICK_A + (1 - BRICK_A) * q], kind: 10 * (d.sk || 0) + 0.49, sh: 28, sp: 0.55, sd: d.seed + 100 * Math.max(1, d.hp) });
+    }
+    const ph = paddle.hit, pw = paddle.w * (1 + 0.08 * ph), pht = paddle.h * (1 - 0.35 * ph);
+    const pd = { x: paddle.x + (paddle.w - pw) / 2, y: paddle.y + paddle.h - pht, w: pw, h: pht, color: [0.8, 0.87, 0.95, 1], kind: 0, sh: 64, sp: 1.3, sd: 0.5 };
+    scene.push(...drawn, pd);
+
+    const pulse = 0.5 + 0.5 * Math.sin(t * 6);
+    balls.forEach(bb => (bb.tr || []).forEach((p, i, arr) => { const k = (i + 1) / arr.length; scene.push({ x: p.x - 16 * k, y: p.y - 16 * k, w: 32 * k, h: 32 * k, color: skl.pierce > 0 ? [1, 0.55, 0.2, 0.4 * k] : [0.45, 0.65, 1, 0.3 * k], kind: 3 }); }));
+    if (paddle.hit > 0.01) scene.push({ x: pd.x - 30, y: pd.y - 26, w: pd.w + 60, h: 60, color: [0.6, 0.8, 1, paddle.hit * 0.5], kind: 3 });
+    const bs = launched ? BS : BS * (1 + 0.14 * pulse);
+    balls.forEach(b => {
+      const cx = b.x + BS / 2, cy = b.y + BS / 2;
+      scene.push({ x: cx - bs / 2 + 3, y: cy - bs / 2 + 6, w: bs, h: bs, color: [0, 0, 0, 0.45], kind: 5 });
+      scene.push({ x: cx - bs / 2, y: cy - bs / 2, w: bs, h: bs, color: [1, 1, 1, 1], kind: 1 });
+    });
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i], p = (t - r.t0) / r.dur;
+      if (p >= 1) { rings.splice(i, 1); continue; }
+      const s = r.max * (1 - Math.pow(1 - p, 3));
+      scene.push({ x: r.x - s, y: r.y - s, w: s * 2, h: s * 2, color: [r.color[0], r.color[1], r.color[2], (1 - p) * 0.9], kind: 6 });
+    }
+    // 掉落的技能膠囊
+    drops.forEach(d => {
+      const c = SK_COL[d.type];
+      scene.push({ x: d.x - 34, y: d.y - 34, w: 68, h: 68, color: [c[0], c[1], c[2], 0.5 + 0.2 * pulse], kind: 3 });
+      scene.push({ x: d.x - 19, y: d.y - 10, w: 38, h: 20, color: [1, 1, 1, 1], kind: 7, sh: d.type });
+    });
+    // 護盾線 + 技能計時條
+    if (skl.shield) {
+      scene.push({ x: 0, y: H - 34, w: W, h: 56, color: [0.4, 1, 0.5, 0.30 + 0.12 * pulse], kind: 3 });
+      scene.push({ x: 0, y: H - 8, w: W, h: 3, color: [0.55, 1, 0.65, 0.9], kind: 2 });
+    }
+    let sy = H - 30;
+    [[1, 'wide'], [2, 'slow'], [3, 'pierce']].forEach(([ty, key]) => {
+      if (skl[key] <= 0) return;
+      const c = SK_COL[ty];
+      scene.push({ x: 10, y: sy, w: 34, h: 18, color: [1, 1, 1, 1], kind: 7, sh: ty });
+      scene.push({ x: 50, y: sy + 6, w: 90, h: 6, color: [0, 0, 0, 0.45], kind: 2 });
+      scene.push({ x: 50, y: sy + 6, w: 90 * skl[key] / SK_TIME[key], h: 6, color: [c[0], c[1], c[2], 0.95], kind: 2 });
+      sy -= 24;
+    });
+    if (skl.shield) scene.push({ x: 10, y: sy, w: 34, h: 18, color: [1, 1, 1, 1], kind: 7, sh: 4 });
+    scene.push(...fx);
+    if (flashA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [flashC[0], flashC[1], flashC[2], flashA], kind: 2 });
+    if (pauseA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [0, 0, 0, pauseA * 0.55], kind: 2 });
+    render(g, scene, [lx, ly, t % 20000, 0, wxCur[0], wxCur[1], wxCur[2], 0, ...actU]);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  buildBricks();
+  hud();
+  g.device.lost.then(i => setStatus('GPU device lost: ' + i.message, 'err'));
+}).catch(e => setStatus(e.message, 'err'));
+</script>
+</body>
+</html>
