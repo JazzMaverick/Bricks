@@ -4800,27 +4800,43 @@ init().then(g => {
   };
   // ---- 背景音樂:Kevin MacLeod「The Britons」(FreePD.com,公有領域 / CC0),永遠循環播放 ----
   // 原檔 320 kbps 12 MB,壓成 64 kbps 立體聲 MP3(約 2.4 MB)後以 base64 內嵌在檔案最後(MUSIC_B64),遊戲仍是單一 HTML、離線可播。
-  // 用 <audio> 串流播放(不把 5 分鐘的音樂整段解碼進記憶體),再接進 Web Audio 的 musicGain,沿用暫停降音量、靜音、音樂開關。
-  let musicOn = true, musicGain = null, musicLast = -1, musicEl = null;
+  // 用 <audio> 串流播放(不把 5 分鐘的音樂整段解碼進記憶體),音量由遊戲迴圈直接調整 <audio> 的 volume。
+  let musicOn = true, musicGain = null, musicLast = -1, musicEl = null, musicRetry = 0;
   const ensureAC = () => {
     try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); } catch (e) {}
     return ac;
   };
-  const startMusic = () => {
-    if (!ensureAC()) return;
-    if (!musicGain) { musicGain = ac.createGain(); musicGain.gain.value = 0; musicGain.connect(ac.destination); musicLast = -1; }
-    if (!musicEl && window.MUSIC_B64) {
+  // 音樂元素在頁面載入時就先準備好(base64 → Blob 網址 → <audio> 開始預先載入),
+  // 第一次點擊 / 觸控 / 按鍵時只需要接上 Web Audio 並 play(),不會因為當下才轉檔、載入而錯過啟動時機
+  const prepMusic = () => {
+    if (musicEl || !window.MUSIC_B64) return;   // 音樂資料放在檔案最後一個 <script>,可能比遊戲初始化晚一點才讀到
+    try {
       const bin = atob(window.MUSIC_B64), u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      musicEl = new Audio(URL.createObjectURL(new Blob([u8], { type: 'audio/mpeg' })));
+      musicEl = new Audio();
+      musicEl.preload = 'auto';
       musicEl.loop = true;
-      // 每次開啟遊戲從曲子的隨機位置開始播(避開最後 15 秒,免得一開始就馬上繞回開頭);音量由 musicGain 淡入
+      musicEl.volume = 0;   // 由遊戲迴圈淡入
+      musicEl.src = URL.createObjectURL(new Blob([u8], { type: 'audio/mpeg' }));
+      // 每次開啟遊戲從曲子的隨機位置開始播(避開最後 15 秒,免得一開始就馬上繞回開頭);音量由遊戲迴圈淡入
       const seek = () => { const d = musicEl.duration; if (isFinite(d) && d > 20) musicEl.currentTime = Math.random() * (d - 15); };
       if (musicEl.readyState >= 1) seek(); else musicEl.addEventListener('loadedmetadata', seek, { once: true });
-      try { ac.createMediaElementSource(musicEl).connect(musicGain); } catch (e) {}
-    }
-    if (musicEl && musicOn && musicEl.paused) { const r = musicEl.play(); if (r && r.catch) r.catch(() => {}); }
+      musicEl.load();
+    } catch (e) { musicEl = null; }
   };
+  prepMusic();
+  if (!musicEl) { document.addEventListener('DOMContentLoaded', prepMusic); addEventListener('load', prepMusic); }
+  // 直接用 <audio> 播放,不接進 Web Audio:從本機檔案(file://)開啟時,Blob 音樂接進 Web Audio 會被當成跨來源而輸出靜音。
+  // 音量、暫停時降低音量、M 靜音都改由 <audio> 的 volume 控制(遊戲迴圈每幀平滑調整)
+  const startMusic = () => {
+    prepMusic();
+    if (!musicEl || !musicEl.paused) return;
+    const r = musicEl.play();   // 瀏覽器不允許自動播放時會被擋下,之後每次互動或定時重試會再試
+    if (r && r.catch) r.catch(() => {});
+  };
+  // 一載入就嘗試播放(瀏覽器允許的話就不需要任何互動)
+  startMusic();
+  addEventListener('load', startMusic);
   // 設定:音樂音量(0~100%,預設 70%,記在瀏覽器);0% = 不出聲。音量採平方曲線,聽感比較平均
   let musicVol = 70;
   try { const v = localStorage.getItem('breakout-music-vol'); if (v !== null && +v >= 0 && +v <= 100) musicVol = +v; } catch (e) {}
@@ -4829,10 +4845,10 @@ init().then(g => {
   showVol();
   volEl.addEventListener('input', () => { musicVol = +volEl.value; showVol(); try { localStorage.setItem('breakout-music-vol', musicVol); } catch (e) {} });
   // 瀏覽器要求使用者互動後才能播放聲音:第一次點擊 / 按鍵 / 觸控時啟動
-  ['pointerup', 'keydown', 'click', 'touchend'].forEach(ev => addEventListener(ev, () => { if (musicOn) startMusic(); }, { passive: true }));
+  ['pointerdown', 'pointerup', 'keydown', 'click', 'touchend'].forEach(ev => addEventListener(ev, () => { if (musicOn) startMusic(); }, { passive: true, capture: true }));
   document.addEventListener('visibilitychange', () => {   // 切到其他分頁:音效與音樂暫停,回來後從原處繼續
     if (!ac) return;
-    if (document.hidden) { ac.suspend(); if (musicEl) musicEl.pause(); } else { ac.resume(); if (musicOn) startMusic(); }
+    if (document.hidden) { if (ac) ac.suspend(); if (musicEl) musicEl.pause(); } else { if (ac) ac.resume(); startMusic(); }
   });
   // 全螢幕(F 鍵 / 按鈕)
   const fsBtn = document.getElementById('fs'), fsEl = document.getElementById('main');
@@ -5274,9 +5290,12 @@ init().then(g => {
     shake *= Math.pow(0.002, dt);
     wrap.style.transform = shake > 0.3 ? `translate(${((Math.random() - 0.5) * shake).toFixed(1)}px, ${((Math.random() - 0.5) * shake).toFixed(1)}px)` : '';
     pauseA += ((paused ? 1 : 0) - pauseA) * Math.min(1, dt * 10);
-    if (musicGain) {
-      const mt = muted ? 0 : (paused ? 0.3 : 1) * Math.pow(musicVol / 100, 2) / 0.49; // 暫停時降低音量;音量滑桿 70% = 原本的音量
-      if (mt !== musicLast) { musicLast = mt; musicGain.gain.setTargetAtTime(mt * 0.35, ac.currentTime, 0.2); }
+    // 保險:使用者已經互動過、但音樂還沒在播(例如第一次 play() 被瀏覽器擋下或還沒載入完),每 1.5 秒自動重試一次
+    if (musicEl && musicEl.paused && !document.hidden && now - (musicRetry || 0) > 1500) { musicRetry = now; startMusic(); }
+    if (musicEl) {
+      const mt = muted ? 0 : (paused ? 0.3 : 1) * Math.pow(musicVol / 100, 2) * 0.75; // 暫停時降低音量;滑桿 70% ≈ 原本的音量
+      const cv = musicEl.paused ? 0 : musicEl.volume + (mt - musicEl.volume) * Math.min(1, dt * 3);   // 平滑淡入 / 調整;剛開始播放時從 0 淡入
+      musicEl.volume = Math.min(1, Math.max(0, cv));
     }
     if (launched && !paused) balls.forEach(b => { (b.tr = b.tr || []).push({ x: b.x + BS / 2, y: b.y + BS / 2 }); if (b.tr.length > 14) b.tr.shift(); });
     else if (!launched) balls.forEach(b => { if (b.tr) b.tr.length = 0; });
