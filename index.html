@@ -1252,6 +1252,93 @@ fn cabinLights(p: vec2f, t: f32) -> vec3f {
   e = e + w * exp(-length(q - vec2f(2.6, -4.5)) * 0.32) * 0.35;
   return e;
 }
+// ================= double-track railway along the foot of the middle hills, one train each way =================
+// window / passenger mask of a train at local coords (lu = distance back from the head, py = screen y): (window, head, shirt hash)
+fn trainWin(lu: f32, py: f32, ty: f32, ci: f32, L: f32, seed: f32) -> vec3f {
+  let wl: f32 = lu - ci * L;   // distance from the front of this car
+  // the first car has the driver's cab at the nose and passengers behind it
+  let cab: f32 = cov(sdBox(vec2f(wl, py), vec2f(4.2, ty - 6.0), vec2f(1.7, 1.2))) * (1.0 - step(0.5, ci));
+  let k: f32 = (wl - 2.4) / 4.2;
+  let wi: f32 = floor(k);
+  if (wi < 2.0 * (1.0 - step(0.5, ci)) || wi > 4.0) { return vec3f(cab, 0.0, 0.0); }
+  let wx: f32 = fract(k) * 4.2;
+  let w: f32 = cov(sdBox(vec2f(wx, py), vec2f(1.6, ty - 5.8), vec2f(1.45, 1.15)));
+  let hh: f32 = hash2(vec2f(ci * 7.0 + wi, seed));
+  let occ: f32 = step(hh, 0.6);   // about 60 % of the seats are taken
+  let head: f32 = cov(length(vec2f(wx - 1.6 - (hh - 0.3) * 1.2, py - (ty - 6.1))) - 0.75) * occ;
+  let body: f32 = cov(sdBox(vec2f(wx - 1.6 - (hh - 0.3) * 1.2, py), vec2f(0.0, ty - 4.9), vec2f(1.0, 0.6))) * occ;
+  return vec3f(w, max(head, body * 0.999), body * fract(hh * 17.0) + head * 2.0);
+}
+fn trainObj(col: vec3f, p: vec2f, hx: f32, ty: f32, dir: f32, bc: vec3f, sc: vec3f, seed: f32) -> vec3f {
+  let L: f32 = 26.0;
+  let lu: f32 = (hx - p.x) * dir;   // 0 at the nose, grows towards the tail
+  if (lu < -1.0 || lu > 5.0 * L || p.y < ty - 10.5 || p.y > ty + 0.5) { return col; }
+  var c: vec3f = col;
+  let ci: f32 = floor(lu / L);
+  let wl: f32 = lu - ci * L;
+  let isLoco: f32 = 1.0 - step(0.5, ci);
+  // body: rounded box per car, the locomotive has a sloped nose
+  let r: f32 = 1.2 + 2.6 * isLoco * (1.0 - step(L * 0.5, wl));
+  let dB: f32 = sdRBox(vec2f(wl, p.y), vec2f((L - 1.4) * 0.5, ty - 5.2), vec2f((L - 1.4) * 0.5, 3.9), r);
+  var cc: vec3f = bc * (0.80 + 0.30 * smoothstep(ty - 1.5, ty - 8.5, p.y));   // lit from above
+  cc = mix(cc, sc, cov(abs(p.y - (ty - 3.2)) - 0.55));   // colour stripe
+  cc = mix(cc, vec3f(0.55, 0.57, 0.60), 1.0 - smoothstep(ty - 8.9, ty - 8.2, p.y));   // grey roof
+  let tw: vec3f = trainWin(lu, p.y, ty, ci, L, seed);
+  cc = mix(cc, vec3f(0.16, 0.22, 0.28) + 0.10 * smoothstep(ty - 7.0, ty - 4.6, p.y), tw.x);   // glass
+  let shirt: vec3f = mix(vec3f(0.80, 0.25, 0.22), vec3f(0.20, 0.45, 0.80), step(0.5, fract(tw.z)));
+  cc = mix(cc, mix(shirt, vec3f(0.85, 0.66, 0.52), step(1.5, tw.z)), tw.y * tw.x);   // passengers
+  c = mix(c, cc, cov(dB));
+  // bogies and wheels under each car
+  let bg: f32 = min(sdBox(vec2f(wl, p.y), vec2f(4.0, ty - 0.6), vec2f(2.6, 0.7)), sdBox(vec2f(wl, p.y), vec2f(L - 5.4, ty - 0.6), vec2f(2.6, 0.7)));
+  c = mix(c, vec3f(0.12, 0.12, 0.13), cov(bg));
+  // headlight housing on the nose
+  c = mix(c, vec3f(0.95, 0.93, 0.80), cov(length(vec2f(wl - 0.9, p.y - (ty - 2.6))) - 0.7) * isLoco);
+  return c;
+}
+fn railHeads(t: f32) -> vec2f {
+  return vec2f(fract((t * 38.0 + 300.0) / 2400.0) * 2400.0 - 700.0, 1500.0 - fract((t * 46.0 + 900.0) / 2400.0) * 2400.0);
+}
+fn railway(col: vec3f, p: vec2f, t: f32) -> vec3f {
+  if (p.y < 322.0 || p.y > 352.0) { return col; }
+  var c: vec3f = col;
+  let sx: f32 = p.x + t * 3.7;
+  // gravel embankment for both tracks
+  let gv: vec3f = vec3f(0.50, 0.47, 0.42) * (0.86 + 0.2 * hash2(floor(vec2f(sx * 1.3, p.y * 1.3))));
+  c = mix(c, gv * (0.85 + 0.15 * smoothstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.2) - 5.2));
+  // sleepers and two steel rails per track (far track y 342, near track y 348)
+  let sl: f32 = step(fract(sx / 3.0), 0.42);
+  c = mix(c, vec3f(0.30, 0.22, 0.16), sl * (cov(abs(p.y - 342.0) - 1.0) + cov(abs(p.y - 348.0) - 1.0)));
+  let rl: f32 = cov(abs(abs(p.y - 342.0) - 0.8) - 0.3) + cov(abs(abs(p.y - 348.0) - 0.8) - 0.3);
+  c = mix(c, vec3f(0.72, 0.74, 0.78), clamp(rl, 0.0, 1.0));
+  // trains: far track heads left, near track heads right
+  let hx: vec2f = railHeads(t);
+  c = trainObj(c, vec2f(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, vec3f(0.93, 0.93, 0.90), vec3f(0.85, 0.20, 0.18), 3.0);
+  c = trainObj(c, vec2f(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, vec3f(0.92, 0.90, 0.84), vec3f(0.12, 0.38, 0.72), 7.0);
+  return c;
+}
+// night: lit train windows (passengers stay dark silhouettes) and headlight glow + beam ahead
+fn trainLit(p: vec2f, hx: f32, ty: f32, dir: f32, seed: f32) -> vec3f {
+  let L: f32 = 26.0;
+  let lu: f32 = (hx - p.x) * dir;
+  if (lu < -90.0 || lu > 5.0 * L + 6.0 || abs(p.y - (ty - 4.0)) > 18.0) { return vec3f(0.0); }
+  var e: vec3f = vec3f(0.0);
+  if (lu > 0.0 && lu < 5.0 * L) {
+    let ci: f32 = floor(lu / L);
+    let tw: vec3f = trainWin(lu, p.y, ty, ci, L, seed);
+    e = e + vec3f(1.0, 0.82, 0.52) * tw.x * (1.0 - 0.85 * tw.y) * 1.3;
+  }
+  let hp: vec2f = vec2f(hx + dir * 0.9, ty - 2.6);
+  e = e + vec3f(1.0, 0.95, 0.80) * exp(-length(p - hp) * 0.45) * 1.2;
+  let ahead: f32 = max(-lu, 0.0);
+  e = e + vec3f(1.0, 0.92, 0.70) * exp(-abs(p.y - hp.y) * 0.45) * exp(-ahead * 0.035) * step(lu, 0.0) * 0.35;
+  e = e + vec3f(1.0, 0.85, 0.55) * exp(-abs(p.y - (ty - 5.2)) * 0.35) * step(0.0, lu) * step(lu, 5.0 * L) * 0.10;   // soft window spill
+  return e;
+}
+fn trainLights(p: vec2f, t: f32) -> vec3f {
+  if (p.y < 290.0 || p.y > 362.0) { return vec3f(0.0); }
+  let hx: vec2f = railHeads(t);
+  return trainLit(vec2f(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2f(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
+}
 // middle hills detail: scattered conifers, meadow clearings and rock outcrops (md = depth below the ridge)
 fn midDetail(lc0: vec3f, p: vec2f, t: f32, xs: f32, y: f32, md: f32) -> vec3f {
   var lc: vec3f = lc0;
@@ -2042,6 +2129,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     let skyC = col;   // sky + clouds only: later compared with the final colour to find open sky for stars / moon
 
     // ---- distant mountains and hills (slow parallax) ----
+    var cTr: vec3f = vec3f(-1.0);   // colour right after the railway (night lights only where it is still visible)
     var cL2: vec3f = vec3f(-1.0);   // colour right after the road's hill range (to know later whether the road is still visible)
     if (y > 0.2) {
       // far range (after the reference photo): jagged snow-dusted ridges, sunlit spurs, conifer forest below the treeline
@@ -2114,6 +2202,8 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = mix(lc, vec3f(0.14, 0.30, 0.17), step(0.60, noise2(vec2f(x * 90.0 + t * 0.7, y * 160.0))) * 0.45);
       lc = lc * (0.90 + 0.18 * noise2(vec2f((x + t * 0.0077) * 220.0, y * 300.0)));
       col = mix(col, lc, m.x);
+      col = railway(col, p, t);   // double-track railway with two trains at the foot of the middle hills
+      cTr = col;
 
       m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, t * 0.035, 0.0);
       lc = mix(vec3f(0.30, 0.55, 0.20), vec3f(0.38, 0.62, 0.24), clamp(m.y / 0.04, 0.0, 1.0));
@@ -2276,7 +2366,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       let nL: vec4f = nightLights(p, t);   // street lamps, car lights, launch pad floodlights
       nc = mix(nc, col * vec3f(1.0, 0.86, 0.62), clamp(nL.w, 0.0, 0.85) * (1.0 - nIsSky));   // lamps relight surfaces, not the open sky
       nc = nc + vec3f(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;   // faint beam in the air
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2)));
+      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
     let nW: f32 = 1.0 - 0.45 * nt;   // at night rain streaks / snowflakes are thinner and dimmer
@@ -3420,6 +3510,93 @@ vec3 cabinLights(vec2 p, float t) {
   return e;
 }
 
+// ================= double-track railway along the foot of the middle hills, one train each way =================
+// window / passenger mask of a train at local coords (lu = distance back from the head, py = screen y): (window, head, shirt hash)
+vec3 trainWin(float lu, float py, float ty, float ci, float L, float seed) {
+  float wl = lu - ci * L;   // distance from the front of this car
+  float cab = cov(sdBox(vec2(wl, py), vec2(4.2, ty - 6.0), vec2(1.7, 1.2))) * (1.0 - step(0.5, ci));
+  float k = (wl - 2.4) / 4.2;
+  float wi = floor(k);
+  if (wi < 2.0 * (1.0 - step(0.5, ci)) || wi > 4.0) { return vec3(cab, 0.0, 0.0); }
+  float wx = fract(k) * 4.2;
+  float w = cov(sdBox(vec2(wx, py), vec2(1.6, ty - 5.8), vec2(1.45, 1.15)));
+  float hh = hash2(vec2(ci * 7.0 + wi, seed));
+  float occ = step(hh, 0.6);   // about 60 % of the seats are taken
+  float head = cov(length(vec2(wx - 1.6 - (hh - 0.3) * 1.2, py - (ty - 6.1))) - 0.75) * occ;
+  float body = cov(sdBox(vec2(wx - 1.6 - (hh - 0.3) * 1.2, py), vec2(0.0, ty - 4.9), vec2(1.0, 0.6))) * occ;
+  return vec3(w, max(head, body * 0.999), body * fract(hh * 17.0) + head * 2.0);
+}
+vec3 trainObj(vec3 col, vec2 p, float hx, float ty, float dir, vec3 bc, vec3 sc, float seed) {
+  float L = 26.0;
+  float lu = (hx - p.x) * dir;   // 0 at the nose, grows towards the tail
+  if (lu < -1.0 || lu > 5.0 * L || p.y < ty - 10.5 || p.y > ty + 0.5) { return col; }
+  vec3 c = col;
+  float ci = floor(lu / L);
+  float wl = lu - ci * L;
+  float isLoco = 1.0 - step(0.5, ci);
+  // body: rounded box per car, the locomotive has a sloped nose
+  float r = 1.2 + 2.6 * isLoco * (1.0 - step(L * 0.5, wl));
+  float dB = sdRBox(vec2(wl, p.y), vec2((L - 1.4) * 0.5, ty - 5.2), vec2((L - 1.4) * 0.5, 3.9), r);
+  vec3 cc = bc * (0.80 + 0.30 * sstep(ty - 1.5, ty - 8.5, p.y));   // lit from above
+  cc = mix(cc, sc, cov(abs(p.y - (ty - 3.2)) - 0.55));   // colour stripe
+  cc = mix(cc, vec3(0.55, 0.57, 0.60), 1.0 - sstep(ty - 8.9, ty - 8.2, p.y));   // grey roof
+  vec3 tw = trainWin(lu, p.y, ty, ci, L, seed);
+  cc = mix(cc, vec3(0.16, 0.22, 0.28) + 0.10 * sstep(ty - 7.0, ty - 4.6, p.y), tw.x);   // glass
+  vec3 shirt = mix(vec3(0.80, 0.25, 0.22), vec3(0.20, 0.45, 0.80), step(0.5, fract(tw.z)));
+  cc = mix(cc, mix(shirt, vec3(0.85, 0.66, 0.52), step(1.5, tw.z)), tw.y * tw.x);   // passengers
+  c = mix(c, cc, cov(dB));
+  // bogies and wheels under each car
+  float bg = min(sdBox(vec2(wl, p.y), vec2(4.0, ty - 0.6), vec2(2.6, 0.7)), sdBox(vec2(wl, p.y), vec2(L - 5.4, ty - 0.6), vec2(2.6, 0.7)));
+  c = mix(c, vec3(0.12, 0.12, 0.13), cov(bg));
+  // headlight housing on the nose
+  c = mix(c, vec3(0.95, 0.93, 0.80), cov(length(vec2(wl - 0.9, p.y - (ty - 2.6))) - 0.7) * isLoco);
+  return c;
+}
+vec2 railHeads(float t) {
+  return vec2(fract((t * 38.0 + 300.0) / 2400.0) * 2400.0 - 700.0, 1500.0 - fract((t * 46.0 + 900.0) / 2400.0) * 2400.0);
+}
+vec3 railway(vec3 col, vec2 p, float t) {
+  if (p.y < 322.0 || p.y > 352.0) { return col; }
+  vec3 c = col;
+  float sx = p.x + t * 3.7;
+  // gravel embankment for both tracks
+  vec3 gv = vec3(0.50, 0.47, 0.42) * (0.86 + 0.2 * hash2(floor(vec2(sx * 1.3, p.y * 1.3))));
+  c = mix(c, gv * (0.85 + 0.15 * sstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.2) - 5.2));
+  // sleepers and two steel rails per track (far track y 342, near track y 348)
+  float sl = step(fract(sx / 3.0), 0.42);
+  c = mix(c, vec3(0.30, 0.22, 0.16), sl * (cov(abs(p.y - 342.0) - 1.0) + cov(abs(p.y - 348.0) - 1.0)));
+  float rl = cov(abs(abs(p.y - 342.0) - 0.8) - 0.3) + cov(abs(abs(p.y - 348.0) - 0.8) - 0.3);
+  c = mix(c, vec3(0.72, 0.74, 0.78), clamp(rl, 0.0, 1.0));
+  // trains: far track heads left, near track heads right
+  vec2 hx = railHeads(t);
+  c = trainObj(c, vec2(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, vec3(0.93, 0.93, 0.90), vec3(0.85, 0.20, 0.18), 3.0);
+  c = trainObj(c, vec2(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, vec3(0.92, 0.90, 0.84), vec3(0.12, 0.38, 0.72), 7.0);
+  return c;
+}
+// night: lit train windows (passengers stay dark silhouettes) and headlight glow + beam ahead
+vec3 trainLit(vec2 p, float hx, float ty, float dir, float seed) {
+  float L = 26.0;
+  float lu = (hx - p.x) * dir;
+  if (lu < -90.0 || lu > 5.0 * L + 6.0 || abs(p.y - (ty - 4.0)) > 18.0) { return vec3(0.0); }
+  vec3 e = vec3(0.0);
+  if (lu > 0.0 && lu < 5.0 * L) {
+    float ci = floor(lu / L);
+    vec3 tw = trainWin(lu, p.y, ty, ci, L, seed);
+    e = e + vec3(1.0, 0.82, 0.52) * tw.x * (1.0 - 0.85 * tw.y) * 1.3;
+  }
+  vec2 hp = vec2(hx + dir * 0.9, ty - 2.6);
+  e = e + vec3(1.0, 0.95, 0.80) * exp(-length(p - hp) * 0.45) * 1.2;
+  float ahead = max(-lu, 0.0);
+  e = e + vec3(1.0, 0.92, 0.70) * exp(-abs(p.y - hp.y) * 0.45) * exp(-ahead * 0.035) * step(lu, 0.0) * 0.35;
+  e = e + vec3(1.0, 0.85, 0.55) * exp(-abs(p.y - (ty - 5.2)) * 0.35) * step(0.0, lu) * step(lu, 5.0 * L) * 0.10;   // soft window spill
+  return e;
+}
+vec3 trainLights(vec2 p, float t) {
+  if (p.y < 290.0 || p.y > 362.0) { return vec3(0.0); }
+  vec2 hx = railHeads(t);
+  return trainLit(vec2(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
+}
+
 vec3 midDetail(vec3 lc0, vec2 p, float t, float xs, float y, float md) {
   vec3 lc = lc0;
   float mead = noise2(vec2(xs * 7.0 + 3.0, y * 16.0));
@@ -4239,6 +4416,7 @@ void main() {
       col = cloudObj(col, p, cloudX(t, 21.0, 0.05), 150.0, 1.05, 6.0, gl, cop);
     }
     vec3 skyC = col;
+    vec3 cTr = vec3(-1.0);
     vec3 cL2 = vec3(-1.0);
     if ((y > 0.2)) {
       // far range (after the reference photo): jagged snow-dusted ridges, sunlit spurs, conifer forest below the treeline
@@ -4310,6 +4488,8 @@ void main() {
       lc = mix(lc, vec3(0.14, 0.30, 0.17), (step(0.60, noise2(vec2(((x * 90.0) + (t * 0.7)), (y * 160.0)))) * 0.45));
       lc = lc * (0.90 + 0.18 * noise2(vec2((x + t * 0.0077) * 220.0, y * 300.0)));
       col = mix(col, lc, m.x);
+      col = railway(col, p, t);
+      cTr = col;
       m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, (t * 0.035), 0.0);
       lc = mix(vec3(0.30, 0.55, 0.20), vec3(0.38, 0.62, 0.24), clamp((m.y / 0.04), 0.0, 1.0));
       float fp = noise2(vec2((((x + (t * 0.01))) * 14.0), (y * 45.0)));
@@ -4453,7 +4633,7 @@ void main() {
       vec4 nL = nightLights(p, t);
       nc = mix(nc, col * vec3(1.0, 0.86, 0.62), clamp(nL.w, 0.0, 0.85) * (1.0 - nIsSky));
       nc = nc + vec3(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2)));
+      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
     float nW = 1.0 - 0.45 * nt;
