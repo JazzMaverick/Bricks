@@ -1248,7 +1248,7 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
   for (var k: i32 = -1; k < 2; k = k + 1) {
     let id: f32 = id0 + f32(k);
     let b: vec2f = cabinAt(id, sc);
-    if (abs(p.x - b.x) > 34.0 || p.y < b.y - 8.0 || p.y > b.y + 34.0) { continue; }
+    if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
     let s: f32 = sign(hash1(id * 4.9 + 3.3) - 0.5);
     let P0: vec2f = b + vec2f(13.0 * s, 0.3);
     let xr: f32 = b.x + 27.0 * s;
@@ -1257,23 +1257,28 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
     // gravel driveway with a small parking pad beside the cabin
     let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
     c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
-    // the car: parked, driving out (down to the road), away, coming home (up the driveway)
+    // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
     let ph: f32 = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
-    let goOut: f32 = step(0.35, ph) * (1.0 - step(0.45, ph));
-    let comeIn: f32 = step(0.75, ph) * (1.0 - step(0.85, ph));
-    let away: f32 = step(0.45, ph) * (1.0 - step(0.75, ph));
-    let u: f32 = clamp((ph - 0.35) / 0.1, 0.0, 1.0) * (1.0 - step(0.75, ph)) + (1.0 - clamp((ph - 0.75) / 0.1, 0.0, 1.0)) * step(0.75, ph);
-    let a: f32 = (1.0 - away) * (1.0 - smoothstep(0.82, 1.0, u));   // fades in / out where it joins the road
+    let goOut: f32 = step(0.35, ph) * (1.0 - step(0.50, ph));
+    let comeIn: f32 = step(0.70, ph) * (1.0 - step(0.85, ph));
+    let away: f32 = step(0.50, ph) * (1.0 - step(0.70, ph));
+    let w: f32 = clamp((ph - 0.35) / 0.15, 0.0, 1.0) * (1.0 - step(0.70, ph)) + (1.0 - clamp((ph - 0.70) / 0.15, 0.0, 1.0)) * step(0.70, ph);   // 0 = at home, 1 = far along the road
+    let a: f32 = (1.0 - away) * (1.0 - smoothstep(0.88, 1.0, w));   // fades only far down the road
     if (a < 0.01) { continue; }
     let L1: f32 = length(Pm - P0);
     let L2: f32 = length(P2 - Pm);
-    let dp: f32 = u * (L1 + L2);
+    let ud: f32 = clamp(w / 0.4, 0.0, 1.0);   // first 40 %: driveway
+    let dp: f32 = ud * (L1 + L2);
     let seg2: f32 = step(L1, dp);
     let A: vec2f = mix(P0, Pm, seg2);
     let B: vec2f = mix(Pm, P2, seg2);
-    let cp: vec2f = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
-    let sl: f32 = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * (goOut + comeIn);
-    let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut));   // faces the road when leaving, the cabin otherwise
+    var cp: vec2f = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
+    var sl: f32 = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, ud) * (1.0 - step(0.999, ud));
+    let onRoad: f32 = step(0.4, w);   // last 60 %: along the mountain road, away from the cabin
+    let rx: f32 = xr + s * max(w - 0.4, 0.0) / 0.6 * 70.0;
+    cp = mix(cp, vec2f(rx, mRoadY(rx, sc)), onRoad);
+    sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
+    let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
     let q: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     let hc: f32 = hash1(id * 6.1 + 2.0);
@@ -3673,7 +3678,7 @@ vec3 cabinDrive(vec3 col, vec2 p, float t) {
   for (int k = -1; k < 2; k = k + 1) {
     float id = id0 + float(k);
     vec2 b = cabinAt(id, sc);
-    if (abs(p.x - b.x) > 34.0 || p.y < b.y - 8.0 || p.y > b.y + 34.0) { continue; }
+    if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
     float s = sign(hash1(id * 4.9 + 3.3) - 0.5);
     vec2 P0 = b + vec2(13.0 * s, 0.3);
     float xr = b.x + 27.0 * s;
@@ -3682,23 +3687,28 @@ vec3 cabinDrive(vec3 col, vec2 p, float t) {
     // gravel driveway with a small parking pad beside the cabin
     float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
     c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
-    // the car: parked, driving out (down to the road), away, coming home (up the driveway)
+    // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
     float ph = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
-    float goOut = step(0.35, ph) * (1.0 - step(0.45, ph));
-    float comeIn = step(0.75, ph) * (1.0 - step(0.85, ph));
-    float away = step(0.45, ph) * (1.0 - step(0.75, ph));
-    float u = clamp((ph - 0.35) / 0.1, 0.0, 1.0) * (1.0 - step(0.75, ph)) + (1.0 - clamp((ph - 0.75) / 0.1, 0.0, 1.0)) * step(0.75, ph);
-    float a = (1.0 - away) * (1.0 - sstep(0.82, 1.0, u));   // fades in / out where it joins the road
+    float goOut = step(0.35, ph) * (1.0 - step(0.50, ph));
+    float comeIn = step(0.70, ph) * (1.0 - step(0.85, ph));
+    float away = step(0.50, ph) * (1.0 - step(0.70, ph));
+    float w = clamp((ph - 0.35) / 0.15, 0.0, 1.0) * (1.0 - step(0.70, ph)) + (1.0 - clamp((ph - 0.70) / 0.15, 0.0, 1.0)) * step(0.70, ph);   // 0 = at home, 1 = far along the road
+    float a = (1.0 - away) * (1.0 - sstep(0.88, 1.0, w));   // fades only far down the road
     if (a < 0.01) { continue; }
     float L1 = length(Pm - P0);
     float L2 = length(P2 - Pm);
-    float dp = u * (L1 + L2);
+    float ud = clamp(w / 0.4, 0.0, 1.0);   // first 40 %: driveway
+    float dp = ud * (L1 + L2);
     float seg2 = step(L1, dp);
     vec2 A = mix(P0, Pm, seg2);
     vec2 B = mix(Pm, P2, seg2);
     vec2 cp = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
-    float sl = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * (goOut + comeIn);
-    float fx = s * (1.0 - 2.0 * (1.0 - goOut));   // faces the road when leaving, the cabin otherwise
+    float sl = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, ud) * (1.0 - step(0.999, ud));
+    float onRoad = step(0.4, w);   // last 60 %: along the mountain road, away from the cabin
+    float rx = xr + s * max(w - 0.4, 0.0) / 0.6 * 70.0;
+    cp = mix(cp, vec2(rx, mRoadY(rx, sc)), onRoad);
+    sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
+    float fx = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
     vec2 q = vec2((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     float hc = hash1(id * 6.1 + 2.0);
