@@ -1890,6 +1890,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     }
     var base = v.c.rgb;
     var seedv = 0.0;
+    var pa = 1.0;   // paddle coverage (rounded ends)
     if (v.k.w >= 1.0) {
       // per-colour brick texture. v.k.w = seed (1..61) + 100 * durability (1 green .. 5 red)
       let hpI = clamp(i32(floor(v.k.w / 100.0)), 1, 5);
@@ -1905,9 +1906,19 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       if (hpI == 2) { bump = 0.5; } else if (hpI == 3) { bump = 0.6; } else if (hpI == 4) { bump = 1.2; }
       n = normalize(n + vec3f(gx, gy, 0.0) * bump);
     } else if (v.k.w > 0.0) {
-      // paddle: brushed metal
+      // paddle: rounded capsule (pill) of polished brushed metal, shaded like a 3D tube
       let q = px + vec2f(v.k.w * 5.0, 0.0);
-      base = base * (0.88 + 0.24 * noise2(vec2f(q.x * 0.04, q.y * 1.8)));
+      base = base * (0.90 + 0.18 * noise2(vec2f(q.x * 0.04, q.y * 1.8)));
+      let rr: f32 = hs.y;
+      let dv: vec2f = vec2f(sign(c.x) * max(abs(c.x) - (hs.x - rr), 0.0), c.y);
+      let dl: f32 = length(dv);
+      pa = clamp(rr - dl + 0.5, 0.0, 1.0);   // anti-aliased round ends
+      let k2: f32 = min(dl / rr, 0.995);
+      n = normalize(vec3f(dv.x / rr * 1.2, dv.y / rr * 1.2, sqrt(1.0 - k2 * k2)));
+      let cy: f32 = clamp(c.y / rr, -1.0, 1.0);
+      base = base * (0.62 + 0.55 * (1.0 - smoothstep(-0.9, 0.5, cy)) + 0.25 * smoothstep(0.55, 0.95, cy));   // bright top, dark belly, bounce light at the bottom
+      base = base + vec3f(1.0, 0.99, 0.95) * (1.0 - smoothstep(0.0, 0.16, abs(cy + 0.5))) * 0.45 * (1.0 - smoothstep(0.6, 1.0, abs(dv.x) / rr));   // sharp specular streak
+      base = base * (1.0 - 0.35 * smoothstep(0.75, 1.0, k2));   // darker rim gives depth
     }
     var emis = vec3f(0.0);
     if (skb > 0) {
@@ -1931,7 +1942,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     let grad = 1.0 + 0.18 * (0.5 - v.uv.y);
     // the ball's point light only lights the brick that was just hit (light sits at that brick's centre)
     let ctr = v.wp - px + hs;
-    let ba = v.c.a;   // brick opacity (the paddle passes 1.0); premultiplied alpha lets the scenery show through
+    let ba = v.c.a * pa;   // brick opacity (the paddle passes 1.0); premultiplied alpha lets the scenery show through
     return vec4f((lit(n, v.wp, base * grad, v.k.y, v.k.z, ctr, lamt) + emis) * ba, ba);
   }
   if (kind == 7) {
@@ -4073,6 +4084,7 @@ void main() {
     }
     vec3 base = vC.rgb;
     float seedv = 0.0;
+    float pa = 1.0;
     if ((vK.w >= 1.0)) {
       int hpI = clamp(int(floor((vK.w / 100.0))), 1, 5);
       float sdv = (vK.w - (float(hpI) * 100.0));
@@ -4094,7 +4106,17 @@ void main() {
       n = normalize((n + (vec3(gx, gy, 0.0) * bump)));
     } else if ((vK.w > 0.0)) {
       vec2 q = (px + vec2((vK.w * 5.0), 0.0));
-      base = (base * ((0.88 + (0.24 * noise2(vec2((q.x * 0.04), (q.y * 1.8)))))));
+      base = base * (0.90 + 0.18 * noise2(vec2(q.x * 0.04, q.y * 1.8)));
+      float rr = hs.y;
+      vec2 dv = vec2(sign(c.x) * max(abs(c.x) - (hs.x - rr), 0.0), c.y);
+      float dl = length(dv);
+      pa = clamp(rr - dl + 0.5, 0.0, 1.0);
+      float k2 = min(dl / rr, 0.995);
+      n = normalize(vec3(dv.x / rr * 1.2, dv.y / rr * 1.2, sqrt(1.0 - k2 * k2)));
+      float cy = clamp(c.y / rr, -1.0, 1.0);
+      base = base * (0.62 + 0.55 * (1.0 - sstep(-0.9, 0.5, cy)) + 0.25 * sstep(0.55, 0.95, cy));
+      base = base + vec3(1.0, 0.99, 0.95) * (1.0 - sstep(0.0, 0.16, abs(cy + 0.5))) * 0.45 * (1.0 - sstep(0.6, 1.0, abs(dv.x) / rr));
+      base = base * (1.0 - 0.35 * sstep(0.75, 1.0, k2));
     }
     vec3 emis = vec3(0.0);
     if ((skb > 0)) {
@@ -4116,7 +4138,7 @@ void main() {
     }
     float grad = (1.0 + (0.18 * ((0.5 - vUv.y))));
     vec2 ctr = ((vWp - px) + hs);
-    float ba = vC.a;
+    float ba = vC.a * pa;
     fragColor = vec4((((lit(n, vWp, (base * grad), vK.y, vK.z, ctr, lamt) + emis)) * ba), ba);
     return;
   }
