@@ -1239,6 +1239,54 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   }
   return c;
 }
+// driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
+fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
+  let sc: f32 = t * 0.010;
+  let xs: f32 = (p.x / 600.0) * 2.1 + sc;
+  let id0: f32 = floor(xs * 1.8);
+  var c: vec3f = col;
+  for (var k: i32 = -1; k < 2; k = k + 1) {
+    let id: f32 = id0 + f32(k);
+    let b: vec2f = cabinAt(id, sc);
+    if (abs(p.x - b.x) > 34.0 || p.y < b.y - 8.0 || p.y > b.y + 34.0) { continue; }
+    let s: f32 = sign(hash1(id * 4.9 + 3.3) - 0.5);
+    let P0: vec2f = b + vec2f(13.0 * s, 0.3);
+    let xr: f32 = b.x + 27.0 * s;
+    let P2: vec2f = vec2f(xr, mRoadY(xr, sc));
+    let Pm: vec2f = vec2f(b.x + 21.0 * s, P0.y + (P2.y - P0.y) * 0.45);
+    // gravel driveway with a small parking pad beside the cabin
+    let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
+    c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+    // the car: parked, driving out (down to the road), away, coming home (up the driveway)
+    let ph: f32 = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
+    let goOut: f32 = step(0.35, ph) * (1.0 - step(0.45, ph));
+    let comeIn: f32 = step(0.75, ph) * (1.0 - step(0.85, ph));
+    let away: f32 = step(0.45, ph) * (1.0 - step(0.75, ph));
+    let u: f32 = clamp((ph - 0.35) / 0.1, 0.0, 1.0) * (1.0 - step(0.75, ph)) + (1.0 - clamp((ph - 0.75) / 0.1, 0.0, 1.0)) * step(0.75, ph);
+    let a: f32 = (1.0 - away) * (1.0 - smoothstep(0.82, 1.0, u));   // fades in / out where it joins the road
+    if (a < 0.01) { continue; }
+    let L1: f32 = length(Pm - P0);
+    let L2: f32 = length(P2 - Pm);
+    let dp: f32 = u * (L1 + L2);
+    let seg2: f32 = step(L1, dp);
+    let A: vec2f = mix(P0, Pm, seg2);
+    let B: vec2f = mix(Pm, P2, seg2);
+    let cp: vec2f = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
+    let sl: f32 = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * (goOut + comeIn);
+    let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut));   // faces the road when leaving, the cabin otherwise
+    let q: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
+    if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
+    let hc: f32 = hash1(id * 6.1 + 2.0);
+    let bc: vec3f = mix(mix(vec3f(0.78, 0.14, 0.12), vec3f(0.16, 0.34, 0.66), step(0.33, hc)), vec3f(0.90, 0.88, 0.82), step(0.66, hc));
+    var cc: vec3f = c;
+    cc = mix(cc, bc * (0.85 + 0.25 * smoothstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2f(0.0, -1.3), vec2f(3.3, 1.0), 0.5)));
+    cc = mix(cc, bc * 0.85, cov(sdRBox(q, vec2f(-0.4, -2.7), vec2f(1.8, 0.8), 0.45)));
+    cc = mix(cc, vec3f(0.55, 0.70, 0.85), cov(sdBox(q, vec2f(0.0, -2.7), vec2f(1.1, 0.45))));
+    cc = mix(cc, vec3f(0.08, 0.08, 0.09), cov(min(length(q - vec2f(2.0, -0.2)), length(q - vec2f(-2.0, -0.2))) - 0.75));
+    c = mix(c, cc, a);
+  }
+  return c;
+}
 // night: warm light in the cabin windows + a soft glow around them
 fn cabinLights(p: vec2f, t: f32) -> vec3f {
   let sc: f32 = t * 0.010;
@@ -1253,6 +1301,121 @@ fn cabinLights(p: vec2f, t: f32) -> vec3f {
   var e: vec3f = w * cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2f(2.6, -4.5)) * 0.32) * 0.35;
   return e;
+}
+// ================= night campfire on the back meadow: big bonfire, dancers circling it, ring of torches =================
+// flame tongue mask: q relative to its base (screen y down), h = height
+fn flameM(q: vec2f, t: f32, h: f32) -> f32 {
+  let y: f32 = -q.y / max(h, 0.001);
+  if (y < -0.2 || y > 1.2 || abs(q.x) > h * 0.7) { return 0.0; }
+  let n: f32 = noise2(vec2f(q.x / h * 3.0, y * 3.2 - t * 4.5));
+  let xo: f32 = sin(y * 6.0 - t * 7.0) * 0.09 * h * y;
+  let w: f32 = h * 0.40 * (1.0 - y) * smoothstep(-0.2, 0.15, y) * (0.65 + 0.7 * n);
+  return clamp(w - abs(q.x - xo) + 0.6, 0.0, 1.0);
+}
+// one dancer (q in figure units, origin at the feet): stomping steps, arms raised in turn, headband with a feather
+fn dancer(col: vec3f, q: vec2f, s: f32, ph: f32, shirt: vec3f, pants: vec3f) -> vec3f {
+  let sp: f32 = sin(ph);
+  let hipY: f32 = -14.2 + 1.3 * abs(sp);
+  let hip: vec2f = vec2f(0.0, hipY);
+  let sh: vec2f = vec2f(1.0, hipY - 8.4);
+  let fF: vec2f = vec2f(2.6, -3.2 * max(0.0, sp));
+  let fB: vec2f = vec2f(-2.2, -3.2 * max(0.0, -sp));
+  let hF: vec2f = sh + vec2f(4.0, -3.5 - 3.5 * sp);
+  let hB: vec2f = sh + vec2f(-3.6, -1.0 + 3.5 * sp);
+  var c: vec3f = humanFig(col, q, s, shirt, pants, vec3f(0.05, 0.04, 0.04), hip, sh, fF, fB, hF, hB, 8.0);
+  let hc: vec2f = sh + vec2f(0.6, -5.0);
+  c = mix(c, vec3f(0.80, 0.16, 0.12), cov(sdSeg(q, hc + vec2f(-3.0, -1.0), hc + vec2f(3.0, -1.3), 0.55) * s));   // headband
+  c = mix(c, vec3f(0.95, 0.93, 0.88), cov(sdSeg(q, hc + vec2f(-1.6, -2.5), hc + vec2f(-2.8, -8.0), 0.75) * s));   // feather
+  c = mix(c, vec3f(0.12, 0.10, 0.10), cov(sdSeg(q, hc + vec2f(-2.6, -7.0), hc + vec2f(-2.85, -8.2), 0.8) * s));
+  // fringe on the tunic hem
+  let fr: f32 = step(0.5, fract(q.x * 0.9)) * cov(sdBox(q, vec2f(0.0, hipY + 1.6), vec2f(3.4, 0.9)) * s);
+  c = mix(c, shirt * 0.65, fr * 0.8);
+  return c;
+}
+fn dancerRing(col: vec3f, p: vec2f, t: f32, cx: f32, cy: f32, front: f32, pr: f32) -> vec3f {
+  var c: vec3f = col;
+  for (var i: i32 = 0; i < 8; i = i + 1) {
+    let fi: f32 = f32(i);
+    let th: f32 = fi * 0.7854 + t * 0.35;
+    let sn: f32 = sin(th);
+    if ((sn > 0.0) != (front > 0.5)) { continue; }
+    let pos: vec2f = vec2f(cx + 36.0 * cos(th), cy + 7.0 * sn);
+    let s: f32 = 0.50 + 0.05 * sn;
+    if (abs(p.x - pos.x) > 10.0 || p.y > pos.y + 1.5 || p.y < pos.y - 22.0) { continue; }
+    let dir: f32 = 1.0 - 2.0 * step(0.0, sn);
+    let q: vec2f = vec2f((p.x - pos.x) * dir, p.y - pos.y) / s;
+    let h: f32 = hash1(fi * 3.7 + 1.0);
+    let shirt: vec3f = mix(mix(vec3f(0.62, 0.45, 0.28), vec3f(0.66, 0.20, 0.14), step(0.4, h)), vec3f(0.18, 0.50, 0.52), step(0.75, h));
+    let dc: vec3f = dancer(c, q, s, t * 6.0 + fi * 1.9, shirt, vec3f(0.48, 0.34, 0.22));
+    c = mix(c, dc, pr);
+  }
+  return c;
+}
+fn torchRing(col: vec3f, p: vec2f, t: f32, cx: f32, cy: f32, front: f32, pr: f32) -> vec3f {
+  var c: vec3f = col;
+  for (var i: i32 = 0; i < 12; i = i + 1) {
+    let fi: f32 = f32(i);
+    let th: f32 = fi * 0.5236 + 0.26;
+    let sn: f32 = sin(th);
+    if ((sn > 0.0) != (front > 0.5)) { continue; }
+    let b: vec2f = vec2f(cx + 64.0 * cos(th), cy + 12.0 * sn);
+    if (abs(p.x - b.x) > 4.0 || p.y > b.y + 1.0 || p.y < b.y - 16.0) { continue; }
+    c = mix(c, vec3f(0.30, 0.20, 0.12), cov(sdSeg(p, b, b + vec2f(0.0, -8.5), 0.55)) * pr);   // pole
+    c = mix(c, vec3f(0.20, 0.14, 0.10), cov(sdSeg(p, b + vec2f(0.0, -8.0), b + vec2f(0.0, -9.6), 0.95)) * pr);   // torch head
+    let fl: f32 = flameM(p - (b + vec2f(0.0, -9.4)), t * 1.3 + fi, 5.5 * pr * (0.9 + 0.15 * sin(t * 9.0 + fi * 2.0)));
+    c = mix(c, mix(vec3f(1.0, 0.45, 0.08), vec3f(1.0, 0.85, 0.40), smoothstep(0.6, 1.0, fl)), fl * pr);
+  }
+  return c;
+}
+fn campfire(col: vec3f, p: vec2f, t: f32, nt: f32) -> vec3f {
+  let pr: f32 = smoothstep(0.55, 0.9, nt);
+  if (pr < 0.01) { return col; }
+  let cx: f32 = 470.0;
+  let cy: f32 = 412.0;
+  if (abs(p.x - cx) > 72.0 || p.y < cy - 50.0 || p.y > cy + 16.0) { return col; }
+  var c: vec3f = col;
+  // trampled dance ground and the scorched fire pit
+  c = mix(c, c * vec3f(0.75, 0.70, 0.55), (1.0 - smoothstep(0.85, 1.0, length((p - vec2f(cx, cy)) * vec2f(1.0 / 44.0, 1.0 / 9.5)))) * 0.6 * pr);
+  c = mix(c, vec3f(0.12, 0.09, 0.07), (1.0 - smoothstep(0.8, 1.0, length((p - vec2f(cx, cy)) * vec2f(1.0 / 15.0, 1.0 / 3.6)))) * pr);
+  c = torchRing(c, p, t, cx, cy, 0.0, pr);
+  c = dancerRing(c, p, t, cx, cy, 0.0, pr);
+  // logs + glowing embers
+  let lg: f32 = min(sdSeg(p, vec2f(cx - 11.0, cy + 1.0), vec2f(cx + 10.0, cy - 3.0), 1.7), sdSeg(p, vec2f(cx - 10.0, cy - 3.0), vec2f(cx + 11.0, cy + 1.0), 1.7));
+  c = mix(c, vec3f(0.26, 0.15, 0.08), cov(lg) * pr);
+  c = mix(c, vec3f(1.0, 0.40, 0.06), (1.0 - smoothstep(0.5, 1.0, length((p - vec2f(cx, cy - 1.0)) * vec2f(1.0 / 9.0, 1.0 / 2.6)))) * pr);
+  // the bonfire: three tongues, a hot middle and a bright core
+  let fq: vec2f = p - vec2f(cx, cy - 1.5);
+  let H: f32 = 34.0 * pr;
+  let mO: f32 = max(max(flameM(fq + vec2f(6.0, 0.0), t, H * 0.68), flameM(fq, t + 1.3, H)), flameM(fq - vec2f(6.5, 0.0), t + 2.1, H * 0.74));
+  let mM: f32 = flameM(fq * vec2f(1.45, 1.0), t + 0.5, H * 0.72);
+  let mC: f32 = flameM(fq * vec2f(1.9, 1.0), t + 0.9, H * 0.42);
+  c = mix(c, vec3f(1.0, 0.36, 0.06), mO * pr);
+  c = mix(c, vec3f(1.0, 0.66, 0.16), mM * pr);
+  c = mix(c, vec3f(1.0, 0.92, 0.48), mC * pr);
+  // sparks drifting up
+  for (var k: i32 = 0; k < 6; k = k + 1) {
+    let fk: f32 = f32(k);
+    let a: f32 = fract(t * 0.45 + fk * 0.1667);
+    let sp: vec2f = vec2f(cx + sin(fk * 3.1 + t * 1.7) * (4.0 + 10.0 * a), cy - 18.0 - a * 34.0);
+    c = mix(c, vec3f(1.0, 0.78, 0.30), cov(length(p - sp) - 0.7) * (1.0 - a) * pr);
+  }
+  c = dancerRing(c, p, t, cx, cy, 1.0, pr);
+  c = torchRing(c, p, t, cx, cy, 1.0, pr);
+  return c;
+}
+// night: the bonfire relights everything around it (w) and glows in the air (rgb); torches add small glows
+fn campLights(p: vec2f, t: f32, nt: f32) -> vec4f {
+  let pr: f32 = smoothstep(0.55, 0.9, nt);
+  if (pr < 0.01 || abs(p.x - 470.0) > 220.0 || p.y < 280.0 || p.y > 470.0) { return vec4f(0.0); }
+  let fl: f32 = 0.88 + 0.12 * sin(t * 11.0) * sin(t * 7.3 + 1.0);
+  let d: f32 = length((p - vec2f(470.0, 400.0)) * vec2f(1.0, 1.7));
+  var e: vec3f = vec3f(1.0, 0.45, 0.12) * exp(-d * 0.035) * 0.45 * fl;
+  for (var i: i32 = 0; i < 12; i = i + 1) {
+    let th: f32 = f32(i) * 0.5236 + 0.26;
+    let tp: vec2f = vec2f(470.0 + 64.0 * cos(th), 412.0 + 12.0 * sin(th) - 10.5);
+    e = e + vec3f(1.0, 0.55, 0.18) * exp(-length(p - tp) * 0.28) * 0.30;
+  }
+  return vec4f(e * pr, 0.95 * exp(-d * 0.016) * fl * pr);
 }
 // ================= double-track railway along the foot of the middle hills, one train each way =================
 // window / passenger mask of a train at local coords (lu = distance back from the head, py = screen y): (window, head, shirt hash)
@@ -2194,6 +2357,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);   // conifers, meadows, rock outcrops
       col = mix(col, lc, m.x);
       col = mtnRoad(col, p, t, m.x);   // winding mountain road with cars
+      col = cabinDrive(col, p, t);   // driveways down to the mountain road, cars leaving / coming home
       col = cabinObj(col, p, t, snowA);   // cabins on the ridge, chimney smoke
       cL2 = col;
 
@@ -2245,6 +2409,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = lie(col, quadObj(col, p, 421.0 + slp * 4.33, 0.76, -1.0, lane(aclk, 22.0, 0.55, -1.0), aclk * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), p, 421.0, slp);
     col = lie(col, quadObj(col, p, 424.0 + slp * 2.83, 0.85, 1.0, lane(aclk, 13.0, 0.40, 1.0), aclk * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), p, 424.0, slp);
     col = lie(col, henObj(col, p, 426.0 + slp * 3.6, 0.90, -1.0, lane(aclk, 6.0, 0.85, -1.0), aclk * 5.0, aclk, vec3f(0.95, 0.93, 0.88)), p, 426.0, slp);
+    col = campfire(col, p, t, u.night);   // night only: bonfire, dancers, ring of torches on the back meadow
     col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0, t + 2.6);
 
     // ---- road with traffic ----
@@ -2368,6 +2533,8 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       let nL: vec4f = nightLights(p, t);   // street lamps, car lights, launch pad floodlights
       nc = mix(nc, col * vec3f(1.0, 0.86, 0.62), clamp(nL.w, 0.0, 0.85) * (1.0 - nIsSky));   // lamps relight surfaces, not the open sky
       nc = nc + vec3f(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;   // faint beam in the air
+      let cpL: vec4f = campLights(p, t, nt);   // bonfire light on the meadow
+      nc = mix(nc, col * vec3f(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
       nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
@@ -3497,6 +3664,55 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   return c;
 }
 // night: warm light in the cabin windows + a soft glow around them
+// driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
+vec3 cabinDrive(vec3 col, vec2 p, float t) {
+  float sc = t * 0.010;
+  float xs = (p.x / 600.0) * 2.1 + sc;
+  float id0 = floor(xs * 1.8);
+  vec3 c = col;
+  for (int k = -1; k < 2; k = k + 1) {
+    float id = id0 + float(k);
+    vec2 b = cabinAt(id, sc);
+    if (abs(p.x - b.x) > 34.0 || p.y < b.y - 8.0 || p.y > b.y + 34.0) { continue; }
+    float s = sign(hash1(id * 4.9 + 3.3) - 0.5);
+    vec2 P0 = b + vec2(13.0 * s, 0.3);
+    float xr = b.x + 27.0 * s;
+    vec2 P2 = vec2(xr, mRoadY(xr, sc));
+    vec2 Pm = vec2(b.x + 21.0 * s, P0.y + (P2.y - P0.y) * 0.45);
+    // gravel driveway with a small parking pad beside the cabin
+    float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
+    c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+    // the car: parked, driving out (down to the road), away, coming home (up the driveway)
+    float ph = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
+    float goOut = step(0.35, ph) * (1.0 - step(0.45, ph));
+    float comeIn = step(0.75, ph) * (1.0 - step(0.85, ph));
+    float away = step(0.45, ph) * (1.0 - step(0.75, ph));
+    float u = clamp((ph - 0.35) / 0.1, 0.0, 1.0) * (1.0 - step(0.75, ph)) + (1.0 - clamp((ph - 0.75) / 0.1, 0.0, 1.0)) * step(0.75, ph);
+    float a = (1.0 - away) * (1.0 - sstep(0.82, 1.0, u));   // fades in / out where it joins the road
+    if (a < 0.01) { continue; }
+    float L1 = length(Pm - P0);
+    float L2 = length(P2 - Pm);
+    float dp = u * (L1 + L2);
+    float seg2 = step(L1, dp);
+    vec2 A = mix(P0, Pm, seg2);
+    vec2 B = mix(Pm, P2, seg2);
+    vec2 cp = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
+    float sl = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * (goOut + comeIn);
+    float fx = s * (1.0 - 2.0 * (1.0 - goOut));   // faces the road when leaving, the cabin otherwise
+    vec2 q = vec2((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
+    if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
+    float hc = hash1(id * 6.1 + 2.0);
+    vec3 bc = mix(mix(vec3(0.78, 0.14, 0.12), vec3(0.16, 0.34, 0.66), step(0.33, hc)), vec3(0.90, 0.88, 0.82), step(0.66, hc));
+    vec3 cc = c;
+    cc = mix(cc, bc * (0.85 + 0.25 * sstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2(0.0, -1.3), vec2(3.3, 1.0), 0.5)));
+    cc = mix(cc, bc * 0.85, cov(sdRBox(q, vec2(-0.4, -2.7), vec2(1.8, 0.8), 0.45)));
+    cc = mix(cc, vec3(0.55, 0.70, 0.85), cov(sdBox(q, vec2(0.0, -2.7), vec2(1.1, 0.45))));
+    cc = mix(cc, vec3(0.08, 0.08, 0.09), cov(min(length(q - vec2(2.0, -0.2)), length(q - vec2(-2.0, -0.2))) - 0.75));
+    c = mix(c, cc, a);
+  }
+  return c;
+}
+
 vec3 cabinLights(vec2 p, float t) {
   float sc = t * 0.010;
   float xs = (p.x / 600.0) * 2.1 + sc;
@@ -3510,6 +3726,122 @@ vec3 cabinLights(vec2 p, float t) {
   vec3 e = w * cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2(2.6, -4.5)) * 0.32) * 0.35;
   return e;
+}
+
+// ================= night campfire on the back meadow: big bonfire, dancers circling it, ring of torches =================
+// flame tongue mask: q relative to its base (screen y down), h = height
+float flameM(vec2 q, float t, float h) {
+  float y = -q.y / max(h, 0.001);
+  if (y < -0.2 || y > 1.2 || abs(q.x) > h * 0.7) { return 0.0; }
+  float n = noise2(vec2(q.x / h * 3.0, y * 3.2 - t * 4.5));
+  float xo = sin(y * 6.0 - t * 7.0) * 0.09 * h * y;
+  float w = h * 0.40 * (1.0 - y) * sstep(-0.2, 0.15, y) * (0.65 + 0.7 * n);
+  return clamp(w - abs(q.x - xo) + 0.6, 0.0, 1.0);
+}
+// one dancer (q in figure units, origin at the feet): stomping steps, arms raised in turn, headband with a feather
+vec3 dancer(vec3 col, vec2 q, float s, float ph, vec3 shirt, vec3 pants) {
+  float sp = sin(ph);
+  float hipY = -14.2 + 1.3 * abs(sp);
+  vec2 hip = vec2(0.0, hipY);
+  vec2 sh = vec2(1.0, hipY - 8.4);
+  vec2 fF = vec2(2.6, -3.2 * max(0.0, sp));
+  vec2 fB = vec2(-2.2, -3.2 * max(0.0, -sp));
+  vec2 hF = sh + vec2(4.0, -3.5 - 3.5 * sp);
+  vec2 hB = sh + vec2(-3.6, -1.0 + 3.5 * sp);
+  vec3 c = humanFig(col, q, s, shirt, pants, vec3(0.05, 0.04, 0.04), hip, sh, fF, fB, hF, hB, 8.0);
+  vec2 hc = sh + vec2(0.6, -5.0);
+  c = mix(c, vec3(0.80, 0.16, 0.12), cov(sdSeg(q, hc + vec2(-3.0, -1.0), hc + vec2(3.0, -1.3), 0.55) * s));   // headband
+  c = mix(c, vec3(0.95, 0.93, 0.88), cov(sdSeg(q, hc + vec2(-1.6, -2.5), hc + vec2(-2.8, -8.0), 0.75) * s));   // feather
+  c = mix(c, vec3(0.12, 0.10, 0.10), cov(sdSeg(q, hc + vec2(-2.6, -7.0), hc + vec2(-2.85, -8.2), 0.8) * s));
+  // fringe on the tunic hem
+  float fr = step(0.5, fract(q.x * 0.9)) * cov(sdBox(q, vec2(0.0, hipY + 1.6), vec2(3.4, 0.9)) * s);
+  c = mix(c, shirt * 0.65, fr * 0.8);
+  return c;
+}
+vec3 dancerRing(vec3 col, vec2 p, float t, float cx, float cy, float front, float pr) {
+  vec3 c = col;
+  for (int i = 0; i < 8; i = i + 1) {
+    float fi = float(i);
+    float th = fi * 0.7854 + t * 0.35;
+    float sn = sin(th);
+    if ((sn > 0.0) != (front > 0.5)) { continue; }
+    vec2 pos = vec2(cx + 36.0 * cos(th), cy + 7.0 * sn);
+    float s = 0.50 + 0.05 * sn;
+    if (abs(p.x - pos.x) > 10.0 || p.y > pos.y + 1.5 || p.y < pos.y - 22.0) { continue; }
+    float dir = 1.0 - 2.0 * step(0.0, sn);
+    vec2 q = vec2((p.x - pos.x) * dir, p.y - pos.y) / s;
+    float h = hash1(fi * 3.7 + 1.0);
+    vec3 shirt = mix(mix(vec3(0.62, 0.45, 0.28), vec3(0.66, 0.20, 0.14), step(0.4, h)), vec3(0.18, 0.50, 0.52), step(0.75, h));
+    vec3 dc = dancer(c, q, s, t * 6.0 + fi * 1.9, shirt, vec3(0.48, 0.34, 0.22));
+    c = mix(c, dc, pr);
+  }
+  return c;
+}
+vec3 torchRing(vec3 col, vec2 p, float t, float cx, float cy, float front, float pr) {
+  vec3 c = col;
+  for (int i = 0; i < 12; i = i + 1) {
+    float fi = float(i);
+    float th = fi * 0.5236 + 0.26;
+    float sn = sin(th);
+    if ((sn > 0.0) != (front > 0.5)) { continue; }
+    vec2 b = vec2(cx + 64.0 * cos(th), cy + 12.0 * sn);
+    if (abs(p.x - b.x) > 4.0 || p.y > b.y + 1.0 || p.y < b.y - 16.0) { continue; }
+    c = mix(c, vec3(0.30, 0.20, 0.12), cov(sdSeg(p, b, b + vec2(0.0, -8.5), 0.55)) * pr);   // pole
+    c = mix(c, vec3(0.20, 0.14, 0.10), cov(sdSeg(p, b + vec2(0.0, -8.0), b + vec2(0.0, -9.6), 0.95)) * pr);   // torch head
+    float fl = flameM(p - (b + vec2(0.0, -9.4)), t * 1.3 + fi, 5.5 * pr * (0.9 + 0.15 * sin(t * 9.0 + fi * 2.0)));
+    c = mix(c, mix(vec3(1.0, 0.45, 0.08), vec3(1.0, 0.85, 0.40), sstep(0.6, 1.0, fl)), fl * pr);
+  }
+  return c;
+}
+vec3 campfire(vec3 col, vec2 p, float t, float nt) {
+  float pr = sstep(0.55, 0.9, nt);
+  if (pr < 0.01) { return col; }
+  float cx = 470.0;
+  float cy = 412.0;
+  if (abs(p.x - cx) > 72.0 || p.y < cy - 50.0 || p.y > cy + 16.0) { return col; }
+  vec3 c = col;
+  // trampled dance ground and the scorched fire pit
+  c = mix(c, c * vec3(0.75, 0.70, 0.55), (1.0 - sstep(0.85, 1.0, length((p - vec2(cx, cy)) * vec2(1.0 / 44.0, 1.0 / 9.5)))) * 0.6 * pr);
+  c = mix(c, vec3(0.12, 0.09, 0.07), (1.0 - sstep(0.8, 1.0, length((p - vec2(cx, cy)) * vec2(1.0 / 15.0, 1.0 / 3.6)))) * pr);
+  c = torchRing(c, p, t, cx, cy, 0.0, pr);
+  c = dancerRing(c, p, t, cx, cy, 0.0, pr);
+  // logs + glowing embers
+  float lg = min(sdSeg(p, vec2(cx - 11.0, cy + 1.0), vec2(cx + 10.0, cy - 3.0), 1.7), sdSeg(p, vec2(cx - 10.0, cy - 3.0), vec2(cx + 11.0, cy + 1.0), 1.7));
+  c = mix(c, vec3(0.26, 0.15, 0.08), cov(lg) * pr);
+  c = mix(c, vec3(1.0, 0.40, 0.06), (1.0 - sstep(0.5, 1.0, length((p - vec2(cx, cy - 1.0)) * vec2(1.0 / 9.0, 1.0 / 2.6)))) * pr);
+  // the bonfire: three tongues, a hot middle and a bright core
+  vec2 fq = p - vec2(cx, cy - 1.5);
+  float H = 34.0 * pr;
+  float mO = max(max(flameM(fq + vec2(6.0, 0.0), t, H * 0.68), flameM(fq, t + 1.3, H)), flameM(fq - vec2(6.5, 0.0), t + 2.1, H * 0.74));
+  float mM = flameM(fq * vec2(1.45, 1.0), t + 0.5, H * 0.72);
+  float mC = flameM(fq * vec2(1.9, 1.0), t + 0.9, H * 0.42);
+  c = mix(c, vec3(1.0, 0.36, 0.06), mO * pr);
+  c = mix(c, vec3(1.0, 0.66, 0.16), mM * pr);
+  c = mix(c, vec3(1.0, 0.92, 0.48), mC * pr);
+  // sparks drifting up
+  for (int k = 0; k < 6; k = k + 1) {
+    float fk = float(k);
+    float a = fract(t * 0.45 + fk * 0.1667);
+    vec2 sp = vec2(cx + sin(fk * 3.1 + t * 1.7) * (4.0 + 10.0 * a), cy - 18.0 - a * 34.0);
+    c = mix(c, vec3(1.0, 0.78, 0.30), cov(length(p - sp) - 0.7) * (1.0 - a) * pr);
+  }
+  c = dancerRing(c, p, t, cx, cy, 1.0, pr);
+  c = torchRing(c, p, t, cx, cy, 1.0, pr);
+  return c;
+}
+// night: the bonfire relights everything around it (w) and glows in the air (rgb); torches add small glows
+vec4 campLights(vec2 p, float t, float nt) {
+  float pr = sstep(0.55, 0.9, nt);
+  if (pr < 0.01 || abs(p.x - 470.0) > 220.0 || p.y < 280.0 || p.y > 470.0) { return vec4(0.0); }
+  float fl = 0.88 + 0.12 * sin(t * 11.0) * sin(t * 7.3 + 1.0);
+  float d = length((p - vec2(470.0, 400.0)) * vec2(1.0, 1.7));
+  vec3 e = vec3(1.0, 0.45, 0.12) * exp(-d * 0.035) * 0.45 * fl;
+  for (int i = 0; i < 12; i = i + 1) {
+    float th = float(i) * 0.5236 + 0.26;
+    vec2 tp = vec2(470.0 + 64.0 * cos(th), 412.0 + 12.0 * sin(th) - 10.5);
+    e = e + vec3(1.0, 0.55, 0.18) * exp(-length(p - tp) * 0.28) * 0.30;
+  }
+  return vec4(e * pr, 0.95 * exp(-d * 0.016) * fl * pr);
 }
 
 // ================= double-track railway along the foot of the middle hills, one train each way =================
@@ -4481,6 +4813,7 @@ void main() {
       lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);
       col = mix(col, lc, m.x);
       col = mtnRoad(col, p, t, m.x);
+      col = cabinDrive(col, p, t);
       col = cabinObj(col, p, t, snowA);
       cL2 = col;
       m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, (t * 0.02), 0.0);
@@ -4525,6 +4858,7 @@ void main() {
     col = lie(col, quadObj(col, p, 421.0 + slp * 4.33, 0.76, -1.0, lane(aclk, 22.0, 0.55, -1.0), aclk * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), p, 421.0, slp);
     col = lie(col, quadObj(col, p, 424.0 + slp * 2.83, 0.85, 1.0, lane(aclk, 13.0, 0.40, 1.0), aclk * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), p, 424.0, slp);
     col = lie(col, henObj(col, p, 426.0 + slp * 3.6, 0.90, -1.0, lane(aclk, 6.0, 0.85, -1.0), aclk * 5.0, aclk, vec3(0.95, 0.93, 0.88)), p, 426.0, slp);
+    col = campfire(col, p, t, uU[0].w);
     col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0, t + 2.6);
     if (((p.y > 431.0) && (p.y < 487.0))) {
       vec3 rc = (vec3(0.23, 0.24, 0.26) * ((0.92 + (0.16 * noise2((p * vec2(0.6, 0.9)))))));
@@ -4635,6 +4969,8 @@ void main() {
       vec4 nL = nightLights(p, t);
       nc = mix(nc, col * vec3(1.0, 0.86, 0.62), clamp(nL.w, 0.0, 0.85) * (1.0 - nIsSky));
       nc = nc + vec3(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;
+      vec4 cpL = campLights(p, t, nt);
+      nc = mix(nc, col * vec3(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
       nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
