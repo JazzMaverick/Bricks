@@ -56,10 +56,10 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
 /* 音樂音量滑桿:3D 凹槽 + 已填滿的發光段 + 立體圓鈕 */
 .grp.vol{grid-template-columns:4.5em 1fr 3.2em}
 .grp.vol b{font-weight:700;color:#eaf3ff;text-align:right;text-shadow:0 1px 0 #000}
-#mvol{--p:70%;-webkit-appearance:none;appearance:none;width:100%;height:12px;margin:0;border-radius:8px;cursor:pointer;background:linear-gradient(90deg,#7fb6ff,#2f6fe0) 0/var(--p) 100% no-repeat,linear-gradient(180deg,#0b0e15,#232a39);box-shadow:inset 0 2px 3px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.12)}
-#mvol::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(circle at 35% 30%,#ffffff,#c9d3e3 45%,#7d889c);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25),0 3px 0 #3b4352,0 5px 8px rgba(0,0,0,.6)}
-#mvol::-moz-range-thumb{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(circle at 35% 30%,#ffffff,#c9d3e3 45%,#7d889c);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25),0 3px 0 #3b4352,0 5px 8px rgba(0,0,0,.6)}
-#mvol:focus-visible{outline:2px solid var(--ok);outline-offset:4px}
+.grp.vol input{--p:70%;-webkit-appearance:none;appearance:none;width:100%;height:12px;margin:0;border-radius:8px;cursor:pointer;background:linear-gradient(90deg,#7fb6ff,#2f6fe0) 0/var(--p) 100% no-repeat,linear-gradient(180deg,#0b0e15,#232a39);box-shadow:inset 0 2px 3px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.12)}
+.grp.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(circle at 35% 30%,#ffffff,#c9d3e3 45%,#7d889c);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25),0 3px 0 #3b4352,0 5px 8px rgba(0,0,0,.6)}
+.grp.vol input::-moz-range-thumb{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(circle at 35% 30%,#ffffff,#c9d3e3 45%,#7d889c);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25),0 3px 0 #3b4352,0 5px 8px rgba(0,0,0,.6)}
+.grp.vol input:focus-visible{outline:2px solid var(--ok);outline-offset:4px}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:1.6cqw 1.6cqw;margin-bottom:2.6cqw}
 .grp{display:grid;grid-template-columns:4.5em repeat(var(--n),1fr);gap:1.4cqw;align-items:center;margin-bottom:2.6cqw;font-size:clamp(12px,2.1cqw,16px);color:#aeb7c8}
 .grp .b3{padding:.55em .2em}
@@ -108,6 +108,7 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
         <button id="fs" class="b3" type="button">Fullscreen</button>
       </div>
       <div class="grp vol"><span>Music</span><input id="mvol" type="range" min="0" max="100" step="1" value="70" aria-label="Music volume"><b id="mvolv">70%</b></div>
+      <div class="grp vol"><span>Sound</span><input id="svol" style="--p:100%" type="range" min="0" max="100" step="1" value="100" aria-label="Sound effects volume"><b id="svolv">100%</b></div>
       <div class="grp" id="gsp" style="--n:4"><span>Speed</span><button class="b3 on" type="button" data-v="1">x1</button><button class="b3" type="button" data-v="2">x2</button><button class="b3" type="button" data-v="4">x4</button><button class="b3" type="button" data-v="8">x8</button></div>
       <div class="grp" id="gq" style="--n:3"><span>Quality</span><button class="b3 on" type="button" data-v="0" title="背景全解析度、每幀重畫(預設)">High</button><button class="b3" type="button" data-v="1" title="背景半解析度後放大">Medium</button><button class="b3" type="button" data-v="2" title="背景半解析度、每 2 幀重畫,並省略部分細節">Low</button></div>
       <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
@@ -4487,12 +4488,13 @@ init().then(g => {
     [0.97, 0.44, 0.44, 1], // 5 次:紅
   ];
   // 打擊音效:依「被打中前」的顏色(耐久度)而不同,與 HP_COLORS 同順序
+  // 各耐久度磚塊的樂器(打到時一個音,打破時高八度再加一聲鐵琴):C 大調五聲音階,一起響也很和諧
   const HIT_SFX = [
-    { f: 659, t: 'sine',     d: 0.07, v: 0.06 }, // 綠:清脆高音
-    { f: 523, t: 'triangle', d: 0.07, v: 0.06 }, // 藍:柔和
-    { f: 392, t: 'square',   d: 0.07, v: 0.03 }, // 黃:8-bit 方波
-    { f: 294, t: 'sawtooth', d: 0.08, v: 0.03 }, // 橘:帶刺的鋸齒波
-    { f: 165, t: 'square',   d: 0.10, v: 0.04 }, // 紅:低沉厚重
+    { i: 'glock', n: 88 },    // 綠:鐵琴,清脆高音 (E6)
+    { i: 'vibes', n: 72 },    // 藍:顫音琴,柔和 (C5)
+    { i: 'marimba', n: 67 },  // 黃:馬林巴木琴 (G4)
+    { i: 'kalimba', n: 62 },  // 橘:卡林巴拇指琴 (D4)
+    { i: 'timpani', n: 45 },  // 紅:定音鼓,低沉厚重 (A2)
   ];
   const bricks = [];
   // 階段 3:板子 + 鍵盤 / 滑鼠 / 觸控控制
@@ -4731,7 +4733,7 @@ init().then(g => {
     else if (type >= 6) splitBalls(BALLS_OF[type]);   // 6..13 -> 2,3,4,5,6,10,20,30 顆球
     ring(paddle.x + paddle.w / 2, paddle.y, [c[0], c[1], c[2], 1], 130, 0.5);
     doFlash(c, 0.18);
-    beep(660, 0.08, 'sine', 0.05); setTimeout(() => beep(990, 0.12, 'sine', 0.05), 70);
+    inst('harp', 72, 0.9); inst('harp', 76, 0.9, 0.07); inst('harp', 79, 0.9, 0.14); inst('glock', 84, 0.6, 0.21);   // 撿到技能:豎琴琶音 + 鐵琴
   };
   const burst = b => {
     for (let i = 0; i < 8; i++) {
@@ -4781,21 +4783,112 @@ init().then(g => {
     else if (prev === 'pause') banner('');
     else banner(`Level ${level}`, '', true, 'e3');
   };
-  let muted = false, ac = null;
+  let muted = false, ac = null, sfxVol = 100;   // sfxVol:音效音量 0~100%(設定裡的 Sound 滑桿)
   addEventListener('keydown', e => { if (e.key.toLowerCase() === 'm') muted = !muted; });
   let lastBeep = 0;
-  const beep = (f, d = 0.06, type = 'square', vol = 0.04) => {
-    if (muted) return;
-    if (gs > 4 || balls.length > 6) { const nw = performance.now(); if (nw - lastBeep < 60) return; lastBeep = nw; }
+  // ---- 音效:即時合成的「真實樂器」音色(不需要音效檔)----
+  // 馬林巴、鐵琴、顫音琴、卡林巴、豎琴 / 吉他撥弦(Karplus-Strong 物理模型)、木魚、管鐘(FM)、定音鼓、銅管。
+  // 全部送進音效匯流排:音量(Sound 滑桿)→ 壓縮器(多顆球同時撞擊也不會爆音)→ 小房間殘響 → 喇叭
+  let sfxBus = null, sfxVoices = 0;
+  const MIDI = n => 440 * Math.pow(2, (n - 69) / 12);
+  const sfxInit = () => {
+    if (sfxBus) return sfxBus;
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.15;
+    sfxBus = ac.createGain(); sfxBus.gain.value = 1;
+    const dry = ac.createGain(); dry.gain.value = 1;
+    const rev = ac.createConvolver(), wet = ac.createGain(); wet.gain.value = 0.22;
+    const len = Math.floor(ac.sampleRate * 1.1), ir = ac.createBuffer(2, len, ac.sampleRate);   // 自己產生的殘響脈衝(衰減的雜訊)
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    rev.buffer = ir;
+    sfxBus.connect(dry); dry.connect(comp);
+    sfxBus.connect(rev); rev.connect(wet); wet.connect(comp);
+    comp.connect(ac.destination);
+    return sfxBus;
+  };
+  // 一個衰減的正弦分音(樂器的一個泛音)
+  const partial = (dst, hz, t, vol, dec, atk = 0.002, detune = 0) => {
+    const o = ac.createOscillator(), g2 = ac.createGain();
+    o.frequency.value = hz; o.detune.value = detune;
+    g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(vol, t + atk); g2.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+    o.connect(g2); g2.connect(dst); o.start(t); o.stop(t + dec + 0.05);
+  };
+  let noiseB = null;
+  const noiseBurst = (dst, t, vol, dec, freq, q) => {   // 敲擊瞬間的「噠」聲(帶通雜訊)
+    if (!noiseB) { noiseB = ac.createBuffer(1, ac.sampleRate * 0.3, ac.sampleRate); const d = noiseB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g2 = ac.createGain();
+    src.buffer = noiseB; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g2.gain.setValueAtTime(vol, t); g2.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+    src.connect(f); f.connect(g2); g2.connect(dst); src.start(t); src.stop(t + dec + 0.02);
+  };
+  const ksCache = new Map();
+  const pluckBuf = (hz, bright) => {   // Karplus-Strong 撥弦:雜訊放進延遲線反覆低通 → 像豎琴 / 吉他的弦
+    const key = Math.round(hz) + '|' + bright;
+    if (ksCache.has(key)) return ksCache.get(key);
+    const sr = ac.sampleRate, len = Math.floor(sr * 1.4), buf = ac.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    const N = Math.max(2, Math.round(sr / hz)), line = new Float32Array(N);
+    for (let i = 0; i < N; i++) line[i] = Math.random() * 2 - 1;
+    let k = 0, prev = 0;
+    for (let i = 0; i < len; i++) { const cur = line[k]; const nv = (cur * bright + prev * (1 - bright)) * 0.996; prev = cur; line[k] = nv; d[i] = cur; k = (k + 1) % N; }
+    ksCache.set(key, buf);
+    return buf;
+  };
+  const inst = (name, note, vol = 1, when = 0) => {
+    if (muted || sfxVol <= 0) return;
+    if ((gs > 4 || balls.length > 6) && when === 0) { const nw = performance.now(); if (nw - lastBeep < 60) return; lastBeep = nw; }
+    if (sfxVoices > 28) return;   // 同時發聲上限,避免太吵、太耗效能
     try {
       ac = ac || new AudioContext();
       if (ac.state === 'suspended') ac.resume();
-      const o = ac.createOscillator(), gn = ac.createGain(), t = ac.currentTime;
-      o.type = type; o.frequency.value = f;
-      gn.gain.setValueAtTime(vol, t);
-      gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(gn); gn.connect(ac.destination);
-      o.start(t); o.stop(t + d);
+      const bus = sfxInit(), t = ac.currentTime + when, hz = MIDI(note);
+      const out = ac.createGain(); out.gain.value = vol * 0.9 * Math.pow(sfxVol / 100, 2); out.connect(bus);
+      sfxVoices++; setTimeout(() => { sfxVoices--; out.disconnect(); }, (when + 1.6) * 1000);
+      if (name === 'marimba') {          // 木琴:基音 + 約 3.9 倍的泛音很快消失 + 木頭敲擊聲
+        partial(out, hz, t, 0.55, 0.55); partial(out, hz * 3.93, t, 0.16, 0.12); partial(out, hz * 10.2, t, 0.04, 0.03);
+        noiseBurst(out, t, 0.08, 0.02, hz * 4, 3);
+      } else if (name === 'glock') {     // 鐵琴(鐘琴):明亮、長長的金屬餘音
+        partial(out, hz, t, 0.35, 1.1); partial(out, hz * 2.76, t, 0.18, 0.5); partial(out, hz * 5.4, t, 0.10, 0.25); partial(out, hz * 8.93, t, 0.05, 0.12);
+        noiseBurst(out, t, 0.05, 0.01, 6000, 1);
+      } else if (name === 'vibes') {     // 顫音琴:柔和的金屬音 + 音量顫動
+        const v = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+        lfo.frequency.value = 5.8; lg.gain.value = 0.35; lfo.connect(lg); lg.connect(v.gain); v.gain.value = 0.8; v.connect(out);
+        partial(v, hz, t, 0.45, 1.2, 0.004); partial(v, hz * 4, t, 0.10, 0.35, 0.004);
+        lfo.start(t); lfo.stop(t + 1.3);
+      } else if (name === 'kalimba') {   // 卡林巴(拇指琴):溫暖的基音 + 很快消失的「叮」
+        partial(out, hz, t, 0.5, 0.7); partial(out, hz * 5.4, t, 0.14, 0.06); partial(out, hz * 2.0, t, 0.08, 0.25);
+        noiseBurst(out, t, 0.05, 0.015, hz * 6, 4);
+      } else if (name === 'harp' || name === 'bass') {   // 豎琴 / 低音撥弦(Karplus-Strong)
+        const src = ac.createBufferSource(), f = ac.createBiquadFilter();
+        src.buffer = pluckBuf(hz, name === 'harp' ? 0.62 : 0.5);
+        f.type = 'lowpass'; f.frequency.value = name === 'harp' ? 5200 : 1400;
+        const g2 = ac.createGain(); g2.gain.value = name === 'harp' ? 0.55 : 0.8;
+        src.connect(f); f.connect(g2); g2.connect(out); src.start(t); src.stop(t + 1.4);
+      } else if (name === 'wood') {      // 木魚 / 木塊:短促、音高略往下滑
+        const o = ac.createOscillator(), g2 = ac.createGain();
+        o.frequency.setValueAtTime(hz * 1.08, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.03);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(0.45, t + 0.001); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        o.connect(g2); g2.connect(out); o.start(t); o.stop(t + 0.12);
+        noiseBurst(out, t, 0.12, 0.015, hz * 2.5, 6);
+      } else if (name === 'bell') {      // 管鐘:FM 合成(調變比 3.5,調變量隨時間變小)
+        const c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g2 = ac.createGain();
+        c.frequency.value = hz; m.frequency.value = hz * 3.5;
+        mg.gain.setValueAtTime(hz * 2.2, t); mg.gain.exponentialRampToValueAtTime(hz * 0.05, t + 1.2);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(0.4, t + 0.003); g2.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+        m.connect(mg); mg.connect(c.frequency); c.connect(g2); g2.connect(out);
+        c.start(t); m.start(t); c.stop(t + 1.55); m.stop(t + 1.55);
+      } else if (name === 'timpani') {   // 定音鼓:低沉、音高稍微下滑 + 鼓皮的雜訊
+        const o = ac.createOscillator(), g2 = ac.createGain();
+        o.frequency.setValueAtTime(hz * 1.12, t); o.frequency.exponentialRampToValueAtTime(hz, t + 0.12);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(0.8, t + 0.004); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+        o.connect(g2); g2.connect(out); o.start(t); o.stop(t + 0.95);
+        partial(out, hz * 1.5, t, 0.2, 0.4); noiseBurst(out, t, 0.25, 0.08, 400, 0.8);
+      } else if (name === 'brass') {     // 銅管(低音號):鋸齒波經過會「張開」的低通濾波
+        const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g2 = ac.createGain();
+        o.type = 'sawtooth'; o2.type = 'sawtooth'; o.frequency.value = hz; o2.frequency.value = hz; o2.detune.value = 7;
+        f.type = 'lowpass'; f.Q.value = 2; f.frequency.setValueAtTime(hz * 1.5, t); f.frequency.linearRampToValueAtTime(hz * 5, t + 0.08); f.frequency.exponentialRampToValueAtTime(hz * 2, t + 0.5);
+        g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(0.3, t + 0.05); g2.gain.setValueAtTime(0.3, t + 0.35); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        o.connect(f); o2.connect(f); f.connect(g2); g2.connect(out); o.start(t); o2.start(t); o.stop(t + 0.75); o2.stop(t + 0.75);
+      }
     } catch (e) {}
   };
   // ---- 背景音樂:Kevin MacLeod「The Britons」(FreePD.com,公有領域 / CC0),永遠循環播放 ----
@@ -4844,6 +4937,13 @@ init().then(g => {
   const showVol = () => { volEl.value = musicVol; volEl.style.setProperty('--p', musicVol + '%'); volTxt.textContent = musicVol + '%'; musicLast = -1; };
   showVol();
   volEl.addEventListener('input', () => { musicVol = +volEl.value; showVol(); try { localStorage.setItem('breakout-music-vol', musicVol); } catch (e) {} });
+  // 設定:音效音量(0~100%,預設 100%,記在瀏覽器);0% = 沒有音效
+  try { const v = localStorage.getItem('breakout-sfx-vol'); if (v !== null && +v >= 0 && +v <= 100) sfxVol = +v; } catch (e) {}
+  const sEl = document.getElementById('svol'), sTxt = document.getElementById('svolv');
+  const showSfx = () => { sEl.value = sfxVol; sEl.style.setProperty('--p', sfxVol + '%'); sTxt.textContent = sfxVol + '%'; };
+  showSfx();
+  sEl.addEventListener('input', () => { sfxVol = +sEl.value; showSfx(); try { localStorage.setItem('breakout-sfx-vol', sfxVol); } catch (e) {} });
+  sEl.addEventListener('change', () => inst('marimba', 72));   // 放開滑桿時播一聲,試聽音量
   // 瀏覽器要求使用者互動後才能播放聲音:第一次點擊 / 按鍵 / 觸控時啟動
   ['pointerdown', 'pointerup', 'keydown', 'click', 'touchend'].forEach(ev => addEventListener(ev, () => { if (musicOn) startMusic(); }, { passive: true, capture: true }));
   document.addEventListener('visibilitychange', () => {   // 切到其他分頁:音效與音樂暫停,回來後從原處繼續
@@ -4905,9 +5005,9 @@ init().then(g => {
     }
     bl.x += bl.vx * h;
     bl.y += bl.vy * h;
-    if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); beep(220, 0.04); }
-    if (bl.x + BS > W) { bl.x = W - BS; bl.vx = -Math.abs(bl.vx); beep(220, 0.04); }
-    if (bl.y < 0) { bl.y = 0; bl.vy = Math.abs(bl.vy); beep(220, 0.04); }
+    if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); inst('wood', 79, 0.55); }
+    if (bl.x + BS > W) { bl.x = W - BS; bl.vx = -Math.abs(bl.vx); inst('wood', 79, 0.55); }
+    if (bl.y < 0) { bl.y = 0; bl.vy = Math.abs(bl.vy); inst('wood', 79, 0.55); }
     if (bl.vy > 0 && bl.x + BS > paddle.x && bl.x < paddle.x + paddle.w &&
         bl.y + BS > paddle.y && bl.y + BS < paddle.y + paddle.h + 10) {
       const t = Math.max(-1, Math.min(1, (bl.x + BS / 2 - (paddle.x + paddle.w / 2)) / (paddle.w / 2)));
@@ -4915,7 +5015,7 @@ init().then(g => {
       bl.vx = curSpd() * Math.sin(a);
       bl.vy = -curSpd() * Math.cos(a);
       bl.y = paddle.y - BS;
-      beep(330, 0.05);
+      inst('marimba', [60, 64, 67, 69][Math.floor(Math.random() * 4)], 0.9);   // 板子:馬林巴(隨機挑和弦音)
       paddle.hit = 1;
       ring(bl.x + BS / 2, paddle.y, [0.7, 0.85, 1, 1], 90, 0.4);
     }
@@ -4930,7 +5030,7 @@ init().then(g => {
         score += 5;
         shake = Math.max(shake, 1.2);
         ring(b.x + b.w / 2, b.y + b.h / 2, b.color, 40, 0.25);
-        beep(sx.f, sx.d, sx.t, sx.v);
+        inst(sx.i, sx.n, 0.9);
       } else {
         score += b.max * 10;
         bricks.splice(i, 1);
@@ -4939,8 +5039,8 @@ init().then(g => {
         dying.push({ ...b, t0: performance.now() / 1000 });
         shake = Math.max(shake, 2.5);
         ring(b.x + b.w / 2, b.y + b.h / 2, b.color, 70, 0.35);
-        beep(sx.f * 2, sx.d * 1.6, sx.t, sx.v * 1.2);
-        setTimeout(() => beep(sx.f * 3, 0.08, 'sine', 0.035), 45);
+        inst(sx.i, sx.i === 'timpani' ? sx.n : sx.n + 12, 1.0);
+        inst('glock', 96, 0.35, 0.045);   // 打破:高八度 + 一聲高音鐵琴
         if (b.sk) {
           drops.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, type: b.sk });
           ring(b.x + b.w / 2, b.y + b.h / 2, [...SK_COL[b.sk], 1], 110, 0.5);
@@ -4972,26 +5072,26 @@ init().then(g => {
     }
     if (anyHit) {
       bl.once = false;   // 一次性導向在擊中磚塊後結束
-      if (launched && !bricks.length) { launched = false; if (level >= MAX_LEVEL) over = true; else cleared = true; collapseBalls(); resetSk(); beep(660, 0.1); setTimeout(() => beep(880, 0.18), 120); }
+      if (launched && !bricks.length) { launched = false; if (level >= MAX_LEVEL) over = true; else cleared = true; collapseBalls(); resetSk(); [60, 64, 67, 72, 76, 79, 84].forEach((n, k) => inst('harp', n, 0.9, k * 0.07)); inst('bell', 84, 0.7, 0.5); }   // 過關:豎琴上行琶音 + 管鐘
       hud();
     }
     // 護盾:球掉到底部時彈回一次
     if (skl.shield && bl.vy > 0 && bl.y + BS > H - 10) {
       skl.shield = false; bl.vy = -Math.abs(bl.vy); bl.y = H - 10 - BS;
-      ring(bl.x + BS / 2, H - 8, [0.4, 1, 0.5, 1], 150, 0.5); beep(520, 0.1, 'sine', 0.06);
+      ring(bl.x + BS / 2, H - 8, [0.4, 1, 0.5, 1], 150, 0.5); inst('bell', 81, 0.8);   // 護盾:管鐘
     }
     if (bl.y > H) {
       if (balls.length > 1) {
         // 還有別的球:這顆直接消失,不扣命
         balls.splice(balls.indexOf(bl), 1);
         if (bl === ball) ball = balls[0];
-        ring(bl.x + BS / 2, H - 10, [1, 0.6, 0.3, 1], 90, 0.4); beep(180, 0.12, 'sawtooth', 0.04);
+        ring(bl.x + BS / 2, H - 10, [1, 0.6, 0.3, 1], 90, 0.4); inst('bass', 38, 0.9);   // 多出來的球掉了:低音撥弦
         return;
       }
       launched = false;
       lives--;
       resetSk();
-      beep(110, 0.3, 'sawtooth');
+      inst('brass', 43, 0.9); inst('brass', 38, 0.9, 0.32);   // 失去生命:低音號下行兩個音
       shake = 9;
       doFlash([1, 0.15, 0.1], 0.45);
       ring(bl.x + BS / 2, H - 10, [1, 0.3, 0.2, 1], 160, 0.6);
