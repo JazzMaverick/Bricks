@@ -201,13 +201,19 @@ fn rnz(x: f32) -> f32 { return 1.0 - abs(2.0 * vnoise(x) - 1.0); }
 // far snowy range: sharper ridged peaks on top of the smooth ridge
 fn farTop(xs: f32) -> f32 {
   let r1: f32 = rnz(xs * 5.3 + 7.0);
-  return 0.535 - 0.26 * ridge(xs, 3.0) - 0.024 * r1 * r1 - 0.007 * rnz(xs * 16.0 + 2.0) - 0.0025 * rnz(xs * 45.0 + 5.0);
+  return 0.545 - 0.26 * ridge(xs, 3.0) - 0.04 * r1 * r1 - 0.012 * rnz(xs * 16.0 + 2.0) - 0.004 * rnz(xs * 45.0 + 5.0);
 }
 // rock relief height field for the far range (ridged 2D noise, 2 octaves)
 fn relief(q: vec2f) -> f32 {
   let a: f32 = 1.0 - abs(2.0 * noise2(q) - 1.0);
   let b: f32 = 1.0 - abs(2.0 * noise2(q * 2.3 + vec2f(3.1, 7.7)) - 1.0);
   return a * a + 0.45 * b * b;
+}
+// spur relief on one flank (fl = +1 left flank, -1 right flank): (height, d/dx, d/dy)
+fn spurRel(xsF: f32, x: f32, y: f32, fl: f32) -> vec3f {
+  let rq: vec2f = vec2f((xsF + y * fl * 1.3) * 9.0, (y - fl * x * 0.5) * 6.5);
+  let h0: f32 = relief(rq);
+  return vec3f(h0, relief(rq + vec2f(0.05, 0.0)) - h0, relief(rq + vec2f(0.0, 0.05)) - h0);
 }
 // fringe of conifer tips along a ridge: extra height (pixels-ish units of y)
 fn treeTips(xs: f32, n: f32, h: f32) -> f32 {
@@ -1992,7 +1998,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     // ---- distant mountains and hills (slow parallax) ----
     var cL2: vec3f = vec3f(-1.0);   // colour right after the road's hill range (to know later whether the road is still visible)
     if (y > 0.2) {
-      // far snow-capped range: ridged peaks, sun-side lighting, spurs, gullies, snow caps, valley haze
+      // far range (after the reference photo): jagged snow-dusted ridges, sunlit spurs, conifer forest below the treeline
       let xsF: f32 = x * 1.2 + t * 0.004;
       let topF: f32 = farTop(xsF);
       let dF: f32 = y - topF;
@@ -2000,24 +2006,45 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       if (cvF > 0.0) {
         let dhdx: f32 = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
         let sd: f32 = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
-        let rq: vec2f = vec2f(xsF * 11.0, y * 9.0 - xsF * 1.5);
-        let h0: f32 = relief(rq);
-        let hx: f32 = relief(rq + vec2f(0.06, 0.0)) - h0;
-        let hy: f32 = relief(rq + vec2f(0.0, 0.06)) - h0;
+        let fl: f32 = clamp(dhdx * 2.5, -1.0, 1.0);   // which flank: spurs run down and away from the crest
+        let sr: vec3f = mix(spurRel(xsF, x, y, -1.0), spurRel(xsF, x, y, 1.0), smoothstep(-1.0, 1.0, fl));   // blend both flanks: no seam at peaks
+        let h0: f32 = sr.x;
+        let hx: f32 = sr.y;
+        let hy: f32 = sr.z;
         let spur: f32 = h0 * 0.7;
-        let sh: f32 = clamp(dhdx * sd * 0.7 - (hx * sd * 0.8 - hy * 0.5) * 3.5, -0.5, 0.5);   // rock relief lit from the sun side
-        var rk: vec3f = mix(vec3f(0.40, 0.44, 0.52), vec3f(0.52, 0.60, 0.72), clamp(dF / 0.20, 0.0, 1.0));
-        rk = rk * (0.90 + sh * 0.45);
-        let gl: f32 = noise2(vec2f(xsF * 45.0 + dF * 20.0, y * 22.0));
-        rk = rk * (0.95 + 0.08 * gl);   // gullies running down the face
-        rk = rk * (0.95 + 0.08 * noise2(vec2f((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));   // rock strata
-        let sY: f32 = 0.342 + 0.006 * vnoise(xsF * 7.0 + 1.0) + 0.04 * snowA;   // fixed snowline: only the very top of the tallest peak
-        var sn: f32 = 1.0 - smoothstep(sY - 0.004, sY + 0.004, y + 0.012 * (gl - 0.5) - 0.01 * (spur - 0.35));
-        sn = sn * (1.0 - 0.45 * smoothstep(0.62, 0.8, gl) * (1.0 - smoothstep(0.0, 0.02, sY - y)));   // rock poking through near the snowline
-        let snC: vec3f = mix(vec3f(0.70, 0.77, 0.90), vec3f(1.0, 1.0, 0.99), clamp(0.55 + sh * 1.6, 0.0, 1.0));
-        rk = mix(rk, snC, clamp(sn, 0.0, 1.0) * 0.96);
-        rk = mix(rk, vec3f(0.66, 0.76, 0.88), smoothstep(0.06, 0.22, dF) * 0.5);   // valley haze
+        let sh: f32 = clamp(dhdx * sd * 0.6 - hx * sd * 9.0 + hy * 2.0, -0.5, 0.5);   // spur relief lit from the sun side
+        // bare rock: blue-grey in shade, light grey in sun
+        var rk: vec3f = mix(vec3f(0.30, 0.34, 0.43), vec3f(0.64, 0.66, 0.69), smoothstep(-0.30, 0.30, sh));
+        let rs: f32 = noise2(vec2f((xsF + y * fl * 1.3) * 70.0, y * 40.0));
+        rk = mix(rk, rk * vec3f(0.55, 0.57, 0.58), smoothstep(0.58, 0.85, rs) * 0.55);   // exposed dark rock streaks
+        // snow only on the very top of the tallest peak (fixed snowline), a bit lower while it snows
+        let sY: f32 = 0.352 + 0.005 * vnoise(xsF * 7.0 + 1.0) + 0.03 * snowA;
+        let sn: f32 = 1.0 - smoothstep(sY - 0.003, sY + 0.003, y + 0.008 * (rs - 0.5) - 0.006 * (h0 - 0.55));
+        rk = mix(rk, mix(vec3f(0.72, 0.78, 0.90), vec3f(1.0, 1.0, 0.99), smoothstep(-0.30, 0.30, sh)), sn * 0.96);
+        // conifer forest below an uneven treeline; it climbs higher on spurs, snow stays in the gullies
+        let tY: f32 = 0.457 + 0.012 * vnoise(xsF * 6.0 + 3.0) - 0.012 * (h0 - 0.55) - 0.008 * noise2(vec2f(xsF * 20.0, y * 30.0)) + 0.02 * snowA;
+        let fo: f32 = smoothstep(tY - 0.003, tY + 0.003, y) * smoothstep(0.006, 0.014, dF);
+        var fc: vec3f = mix(vec3f(0.05, 0.09, 0.13), vec3f(0.15, 0.22, 0.26), smoothstep(-0.3, 0.3, sh));
+        fc = mix(fc, vec3f(0.78, 0.83, 0.90), step(0.8, noise2(vec2f(xsF * 520.0, y * 640.0))) * 0.4 * snowA);   // snow on the tree tops only while it snows
+        rk = mix(rk, fc, fo);
+        rk = mix(rk, vec3f(0.55, 0.66, 0.82), smoothstep(0.08, 0.20, dF) * 0.3);   // valley haze
         col = mix(col, rk, cvF);
+      }
+      // sea of clouds around the far range's waist: billowy top edge, sunlit tops, soft shading below, slow drift
+      if (y > 0.40 && y < 0.52) {
+        let cxs: f32 = x + t * 0.0016;
+        let cbx: f32 = cxs * 16.0 + 0.6 * noise2(vec2f(cxs * 5.0, 2.0));
+          let cbf: f32 = fract(cbx) * 2.0 - 1.0;
+          let bump: f32 = sqrt(max(0.0, 1.0 - cbf * cbf)) * (0.4 + 0.6 * hash1(floor(cbx)));   // round billows
+          let ctop: f32 = 0.452 - 0.008 * noise2(vec2f(cxs * 6.0, 1.7)) - 0.011 * bump - 0.003 * noise2(vec2f(cxs * 70.0, 8.1));
+        let cd: f32 = y - ctop;
+        let ca: f32 = smoothstep(-0.002, 0.005, cd) * (0.80 + 0.15 * noise2(vec2f(cxs * 40.0, y * 50.0)));
+        if (ca > 0.0) {
+          let bil: f32 = noise2(vec2f(cxs * 30.0, y * 70.0 - t * 0.01));
+          var cc: vec3f = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.74, 0.80, 0.90), smoothstep(0.0, 0.03, cd) * 0.8 + (bil - 0.5) * 0.25);
+          cc = cc * (0.92 + 0.08 * (1.0 - snowA));
+          col = mix(col, cc, clamp(ca, 0.0, 1.0) * 0.5);   // half density: the mountain shows through
+        }
       }
       var m: vec3f;
       var lc: vec3f;
@@ -2318,12 +2345,17 @@ float ridge(float x, float seed) {
 float rnz(float x) { return 1.0 - abs(2.0 * vnoise(x) - 1.0); }
 float farTop(float xs) {
   float r1 = rnz(xs * 5.3 + 7.0);
-  return 0.535 - 0.26 * ridge(xs, 3.0) - 0.024 * r1 * r1 - 0.007 * rnz(xs * 16.0 + 2.0) - 0.0025 * rnz(xs * 45.0 + 5.0);
+  return 0.545 - 0.26 * ridge(xs, 3.0) - 0.04 * r1 * r1 - 0.012 * rnz(xs * 16.0 + 2.0) - 0.004 * rnz(xs * 45.0 + 5.0);
 }
 float relief(vec2 q) {
   float a = 1.0 - abs(2.0 * noise2(q) - 1.0);
   float b = 1.0 - abs(2.0 * noise2(q * 2.3 + vec2(3.1, 7.7)) - 1.0);
   return a * a + 0.45 * b * b;
+}
+vec3 spurRel(float xsF, float x, float y, float fl) {
+  vec2 rq = vec2((xsF + y * fl * 1.3) * 9.0, (y - fl * x * 0.5) * 6.5);
+  float h0 = relief(rq);
+  return vec3(h0, relief(rq + vec2(0.05, 0.0)) - h0, relief(rq + vec2(0.0, 0.05)) - h0);
 }
 float treeTips(float xs, float n, float h) {
   float tx = xs * n;
@@ -4108,7 +4140,7 @@ void main() {
     vec3 skyC = col;
     vec3 cL2 = vec3(-1.0);
     if ((y > 0.2)) {
-      // far snow-capped range: ridged peaks, sun-side lighting, spurs, gullies, snow caps, valley haze
+      // far range (after the reference photo): jagged snow-dusted ridges, sunlit spurs, conifer forest below the treeline
       float xsF = x * 1.2 + t * 0.004;
       float topF = farTop(xsF);
       float dF = y - topF;
@@ -4116,24 +4148,45 @@ void main() {
       if (cvF > 0.0) {
         float dhdx = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
         float sd = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
-        vec2 rq = vec2(xsF * 11.0, y * 9.0 - xsF * 1.5);
-        float h0 = relief(rq);
-        float hx = relief(rq + vec2(0.06, 0.0)) - h0;
-        float hy = relief(rq + vec2(0.0, 0.06)) - h0;
+        float fl = clamp(dhdx * 2.5, -1.0, 1.0);   // which flank: spurs run down and away from the crest
+        vec3 sr = mix(spurRel(xsF, x, y, -1.0), spurRel(xsF, x, y, 1.0), smoothstep(-1.0, 1.0, fl));   // blend both flanks: no seam at peaks
+        float h0 = sr.x;
+        float hx = sr.y;
+        float hy = sr.z;
         float spur = h0 * 0.7;
-        float sh = clamp(dhdx * sd * 0.7 - (hx * sd * 0.8 - hy * 0.5) * 3.5, -0.5, 0.5);   // rock relief lit from the sun side
-        vec3 rk = mix(vec3(0.40, 0.44, 0.52), vec3(0.52, 0.60, 0.72), clamp(dF / 0.20, 0.0, 1.0));
-        rk = rk * (0.90 + sh * 0.45);
-        float gl = noise2(vec2(xsF * 45.0 + dF * 20.0, y * 22.0));
-        rk = rk * (0.95 + 0.08 * gl);   // gullies running down the face
-        rk = rk * (0.95 + 0.08 * noise2(vec2((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));   // rock strata
-        float sY = 0.342 + 0.006 * vnoise(xsF * 7.0 + 1.0) + 0.04 * snowA;   // fixed snowline: only the very top of the tallest peak
-        float sn = 1.0 - sstep(sY - 0.004, sY + 0.004, y + 0.012 * (gl - 0.5) - 0.01 * (spur - 0.35));
-        sn = sn * (1.0 - 0.45 * sstep(0.62, 0.8, gl) * (1.0 - sstep(0.0, 0.02, sY - y)));   // rock poking through near the snowline
-        vec3 snC = mix(vec3(0.70, 0.77, 0.90), vec3(1.0, 1.0, 0.99), clamp(0.55 + sh * 1.6, 0.0, 1.0));
-        rk = mix(rk, snC, clamp(sn, 0.0, 1.0) * 0.96);
-        rk = mix(rk, vec3(0.66, 0.76, 0.88), sstep(0.06, 0.22, dF) * 0.5);   // valley haze
+        float sh = clamp(dhdx * sd * 0.6 - hx * sd * 9.0 + hy * 2.0, -0.5, 0.5);   // spur relief lit from the sun side
+        // bare rock: blue-grey in shade, light grey in sun
+        vec3 rk = mix(vec3(0.30, 0.34, 0.43), vec3(0.64, 0.66, 0.69), sstep(-0.30, 0.30, sh));
+        float rs = noise2(vec2((xsF + y * fl * 1.3) * 70.0, y * 40.0));
+        rk = mix(rk, rk * vec3(0.55, 0.57, 0.58), sstep(0.58, 0.85, rs) * 0.55);   // exposed dark rock streaks
+        // snow only on the very top of the tallest peak (fixed snowline), a bit lower while it snows
+        float sY = 0.352 + 0.005 * vnoise(xsF * 7.0 + 1.0) + 0.03 * snowA;
+        float sn = 1.0 - sstep(sY - 0.003, sY + 0.003, y + 0.008 * (rs - 0.5) - 0.006 * (h0 - 0.55));
+        rk = mix(rk, mix(vec3(0.72, 0.78, 0.90), vec3(1.0, 1.0, 0.99), sstep(-0.30, 0.30, sh)), sn * 0.96);
+        // conifer forest below an uneven treeline; it climbs higher on spurs, snow stays in the gullies
+        float tY = 0.457 + 0.012 * vnoise(xsF * 6.0 + 3.0) - 0.012 * (h0 - 0.55) - 0.008 * noise2(vec2(xsF * 20.0, y * 30.0)) + 0.02 * snowA;
+        float fo = sstep(tY - 0.003, tY + 0.003, y) * sstep(0.006, 0.014, dF);
+        vec3 fc = mix(vec3(0.05, 0.09, 0.13), vec3(0.15, 0.22, 0.26), sstep(-0.3, 0.3, sh));
+        fc = mix(fc, vec3(0.78, 0.83, 0.90), step(0.8, noise2(vec2(xsF * 520.0, y * 640.0))) * 0.4 * snowA);   // snow on the tree tops only while it snows
+        rk = mix(rk, fc, fo);
+        rk = mix(rk, vec3(0.55, 0.66, 0.82), sstep(0.08, 0.20, dF) * 0.3);   // valley haze
         col = mix(col, rk, cvF);
+      }
+      // sea of clouds around the far range's waist: billowy top edge, sunlit tops, soft shading below, slow drift
+      if (y > 0.40 && y < 0.52) {
+        float cxs = x + t * 0.0016;
+        float cbx = cxs * 16.0 + 0.6 * noise2(vec2(cxs * 5.0, 2.0));
+          float cbf = fract(cbx) * 2.0 - 1.0;
+          float bump = sqrt(max(0.0, 1.0 - cbf * cbf)) * (0.4 + 0.6 * hash1(floor(cbx)));   // round billows
+          float ctop = 0.452 - 0.008 * noise2(vec2(cxs * 6.0, 1.7)) - 0.011 * bump - 0.003 * noise2(vec2(cxs * 70.0, 8.1));
+        float cd = y - ctop;
+        float ca = sstep(-0.002, 0.005, cd) * (0.80 + 0.15 * noise2(vec2(cxs * 40.0, y * 50.0)));
+        if (ca > 0.0) {
+          float bil = noise2(vec2(cxs * 30.0, y * 70.0 - t * 0.01));
+          vec3 cc = mix(vec3(1.0, 1.0, 0.99), vec3(0.74, 0.80, 0.90), sstep(0.0, 0.03, cd) * 0.8 + (bil - 0.5) * 0.25);
+          cc = cc * (0.92 + 0.08 * (1.0 - snowA));
+          col = mix(col, cc, clamp(ca, 0.0, 1.0) * 0.5);   // half density: the mountain shows through
+        }
       }
       vec3 m;
       vec3 lc;
