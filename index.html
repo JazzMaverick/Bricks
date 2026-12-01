@@ -5085,7 +5085,7 @@ init().then(g => {
         // 還有別的球:這顆直接消失,不扣命
         balls.splice(balls.indexOf(bl), 1);
         if (bl === ball) ball = balls[0];
-        ring(bl.x + BS / 2, H - 10, [1, 0.6, 0.3, 1], 90, 0.4); inst('bass', 38, 0.9);   // 多出來的球掉了:低音撥弦
+        ring(bl.x + BS / 2, H - 10, [1, 0.6, 0.3, 1], 90, 0.4);   // 多出來的球掉了:不播音效(只有最後一顆球沒接到才有聲音)
         return;
       }
       launched = false;
