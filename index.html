@@ -197,6 +197,24 @@ fn noise2(p: vec2f) -> f32 {
 fn ridge(x: f32, seed: f32) -> f32 {
   return 0.55 * vnoise(x + seed) + 0.30 * vnoise(x * 2.3 + seed * 1.7) + 0.15 * vnoise(x * 5.1 + seed * 2.9);
 }
+fn rnz(x: f32) -> f32 { return 1.0 - abs(2.0 * vnoise(x) - 1.0); }
+// far snowy range: sharper ridged peaks on top of the smooth ridge
+fn farTop(xs: f32) -> f32 {
+  let r1: f32 = rnz(xs * 5.3 + 7.0);
+  return 0.535 - 0.26 * ridge(xs, 3.0) - 0.024 * r1 * r1 - 0.007 * rnz(xs * 16.0 + 2.0) - 0.0025 * rnz(xs * 45.0 + 5.0);
+}
+// rock relief height field for the far range (ridged 2D noise, 2 octaves)
+fn relief(q: vec2f) -> f32 {
+  let a: f32 = 1.0 - abs(2.0 * noise2(q) - 1.0);
+  let b: f32 = 1.0 - abs(2.0 * noise2(q * 2.3 + vec2f(3.1, 7.7)) - 1.0);
+  return a * a + 0.45 * b * b;
+}
+// fringe of conifer tips along a ridge: extra height (pixels-ish units of y)
+fn treeTips(xs: f32, n: f32, h: f32) -> f32 {
+  let tx: f32 = xs * n;
+  let tri: f32 = 1.0 - abs(fract(tx) * 2.0 - 1.0);
+  return h * tri * tri * (0.45 + 0.55 * hash1(floor(tx)));
+}
 // one mountain range: returns (coverage, depth below the ridge line, slope for fake lighting)
 fn mtn(x: f32, y: f32, base: f32, amp: f32, freq: f32, seed: f32, scroll: f32, trees: f32) -> vec3f {
   let xs = x * freq + scroll;
@@ -1973,15 +1991,39 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
 
     // ---- distant mountains and hills (slow parallax) ----
     var cL2: vec3f = vec3f(-1.0);   // colour right after the road's hill range (to know later whether the road is still visible)
-    if (y > 0.24) {
-      var m = mtn(x, y, 0.52, 0.26, 1.2, 3.0, t * 0.004, 0.0);
-      var lc = mix(vec3f(0.52, 0.64, 0.79), vec3f(0.72, 0.83, 0.92), clamp(m.y / 0.25, 0.0, 1.0));
-      lc = lc * (0.94 + clamp(m.z * 2.0, -0.10, 0.10));
-      lc = lc * (0.93 + 0.14 * noise2(vec2f((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));   // rock strata
-      lc = mix(lc, vec3f(0.96, 0.98, 1.0), (1.0 - smoothstep(0.0, 0.05, m.y)) * (1.0 - smoothstep(0.30, 0.36, y)) * 0.9);
-      col = mix(col, lc, m.x);
+    if (y > 0.2) {
+      // far snow-capped range: ridged peaks, sun-side lighting, spurs, gullies, snow caps, valley haze
+      let xsF: f32 = x * 1.2 + t * 0.004;
+      let topF: f32 = farTop(xsF);
+      let dF: f32 = y - topF;
+      let cvF: f32 = smoothstep(0.0, 0.0025, dF);
+      if (cvF > 0.0) {
+        let dhdx: f32 = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
+        let sd: f32 = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
+        let rq: vec2f = vec2f(xsF * 11.0, y * 9.0 - xsF * 1.5);
+        let h0: f32 = relief(rq);
+        let hx: f32 = relief(rq + vec2f(0.06, 0.0)) - h0;
+        let hy: f32 = relief(rq + vec2f(0.0, 0.06)) - h0;
+        let spur: f32 = h0 * 0.7;
+        let sh: f32 = clamp(dhdx * sd * 0.7 - (hx * sd * 0.8 - hy * 0.5) * 3.5, -0.5, 0.5);   // rock relief lit from the sun side
+        var rk: vec3f = mix(vec3f(0.40, 0.44, 0.52), vec3f(0.52, 0.60, 0.72), clamp(dF / 0.20, 0.0, 1.0));
+        rk = rk * (0.90 + sh * 0.45);
+        let gl: f32 = noise2(vec2f(xsF * 45.0 + dF * 20.0, y * 22.0));
+        rk = rk * (0.95 + 0.08 * gl);   // gullies running down the face
+        rk = rk * (0.95 + 0.08 * noise2(vec2f((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));   // rock strata
+        let sY: f32 = 0.342 + 0.006 * vnoise(xsF * 7.0 + 1.0) + 0.04 * snowA;   // fixed snowline: only the very top of the tallest peak
+        var sn: f32 = 1.0 - smoothstep(sY - 0.004, sY + 0.004, y + 0.012 * (gl - 0.5) - 0.01 * (spur - 0.35));
+        sn = sn * (1.0 - 0.45 * smoothstep(0.62, 0.8, gl) * (1.0 - smoothstep(0.0, 0.02, sY - y)));   // rock poking through near the snowline
+        let snC: vec3f = mix(vec3f(0.70, 0.77, 0.90), vec3f(1.0, 1.0, 0.99), clamp(0.55 + sh * 1.6, 0.0, 1.0));
+        rk = mix(rk, snC, clamp(sn, 0.0, 1.0) * 0.96);
+        rk = mix(rk, vec3f(0.66, 0.76, 0.88), smoothstep(0.06, 0.22, dF) * 0.5);   // valley haze
+        col = mix(col, rk, cvF);
+      }
+      var m: vec3f;
+      var lc: vec3f;
 
       m = mtn(x, y, 0.575, 0.15, 2.1, 11.0, t * 0.010, 0.0);
+      m.x = max(m.x, smoothstep(0.0, 0.002, m.y + treeTips(x * 2.1 + t * 0.010, 70.0, 0.006)));   // conifer tips on the ridge
       lc = mix(vec3f(0.36, 0.50, 0.64), vec3f(0.50, 0.65, 0.76), clamp(m.y / 0.18, 0.0, 1.0));
       lc = lc * (0.92 + clamp(m.z * 2.5, -0.12, 0.12));
       lc = mix(lc, vec3f(0.30, 0.46, 0.40), step(0.58, noise2(vec2f(x * 40.0 + t * 0.19, y * 70.0))) * 0.35);
@@ -1992,6 +2034,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       cL2 = col;
 
       m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, t * 0.02, 0.0);
+      m.x = max(m.x, smoothstep(0.0, 0.002, m.y + treeTips(x * 2.6 + t * 0.02, 95.0, 0.007)));
       lc = mix(vec3f(0.30, 0.50, 0.38), vec3f(0.33, 0.55, 0.30), clamp(m.y / 0.05, 0.0, 1.0));
       lc = lc * (0.95 + clamp(m.z * 4.0, -0.08, 0.08));
       lc = mix(lc, vec3f(0.14, 0.30, 0.17), step(0.60, noise2(vec2f(x * 90.0 + t * 0.7, y * 160.0))) * 0.45);
@@ -2271,6 +2314,21 @@ float noise2(vec2 p) {
 }
 float ridge(float x, float seed) {
   return (((0.55 * vnoise((x + seed))) + (0.30 * vnoise(((x * 2.3) + (seed * 1.7))))) + (0.15 * vnoise(((x * 5.1) + (seed * 2.9)))));
+}
+float rnz(float x) { return 1.0 - abs(2.0 * vnoise(x) - 1.0); }
+float farTop(float xs) {
+  float r1 = rnz(xs * 5.3 + 7.0);
+  return 0.535 - 0.26 * ridge(xs, 3.0) - 0.024 * r1 * r1 - 0.007 * rnz(xs * 16.0 + 2.0) - 0.0025 * rnz(xs * 45.0 + 5.0);
+}
+float relief(vec2 q) {
+  float a = 1.0 - abs(2.0 * noise2(q) - 1.0);
+  float b = 1.0 - abs(2.0 * noise2(q * 2.3 + vec2(3.1, 7.7)) - 1.0);
+  return a * a + 0.45 * b * b;
+}
+float treeTips(float xs, float n, float h) {
+  float tx = xs * n;
+  float tri = 1.0 - abs(fract(tx) * 2.0 - 1.0);
+  return h * tri * tri * (0.45 + 0.55 * hash1(floor(tx)));
 }
 vec3 mtn(float x, float y, float base, float amp, float freq, float seed, float scroll, float trees) {
   float xs = ((x * freq) + scroll);
@@ -4049,14 +4107,39 @@ void main() {
     }
     vec3 skyC = col;
     vec3 cL2 = vec3(-1.0);
-    if ((y > 0.24)) {
-      vec3 m = mtn(x, y, 0.52, 0.26, 1.2, 3.0, (t * 0.004), 0.0);
-      vec3 lc = mix(vec3(0.52, 0.64, 0.79), vec3(0.72, 0.83, 0.92), clamp((m.y / 0.25), 0.0, 1.0));
-      lc = (lc * ((0.94 + clamp((m.z * 2.0), (-0.10), 0.10))));
-      lc = lc * (0.93 + 0.14 * noise2(vec2((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));
-      lc = mix(lc, vec3(0.96, 0.98, 1.0), ((((1.0 - sstep(0.0, 0.05, m.y))) * ((1.0 - sstep(0.30, 0.36, y)))) * 0.9));
-      col = mix(col, lc, m.x);
+    if ((y > 0.2)) {
+      // far snow-capped range: ridged peaks, sun-side lighting, spurs, gullies, snow caps, valley haze
+      float xsF = x * 1.2 + t * 0.004;
+      float topF = farTop(xsF);
+      float dF = y - topF;
+      float cvF = sstep(0.0, 0.0025, dF);
+      if (cvF > 0.0) {
+        float dhdx = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
+        float sd = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
+        vec2 rq = vec2(xsF * 11.0, y * 9.0 - xsF * 1.5);
+        float h0 = relief(rq);
+        float hx = relief(rq + vec2(0.06, 0.0)) - h0;
+        float hy = relief(rq + vec2(0.0, 0.06)) - h0;
+        float spur = h0 * 0.7;
+        float sh = clamp(dhdx * sd * 0.7 - (hx * sd * 0.8 - hy * 0.5) * 3.5, -0.5, 0.5);   // rock relief lit from the sun side
+        vec3 rk = mix(vec3(0.40, 0.44, 0.52), vec3(0.52, 0.60, 0.72), clamp(dF / 0.20, 0.0, 1.0));
+        rk = rk * (0.90 + sh * 0.45);
+        float gl = noise2(vec2(xsF * 45.0 + dF * 20.0, y * 22.0));
+        rk = rk * (0.95 + 0.08 * gl);   // gullies running down the face
+        rk = rk * (0.95 + 0.08 * noise2(vec2((x + t * 0.00333) * 70.0, y * 18.0 + x * 20.0)));   // rock strata
+        float sY = 0.342 + 0.006 * vnoise(xsF * 7.0 + 1.0) + 0.04 * snowA;   // fixed snowline: only the very top of the tallest peak
+        float sn = 1.0 - sstep(sY - 0.004, sY + 0.004, y + 0.012 * (gl - 0.5) - 0.01 * (spur - 0.35));
+        sn = sn * (1.0 - 0.45 * sstep(0.62, 0.8, gl) * (1.0 - sstep(0.0, 0.02, sY - y)));   // rock poking through near the snowline
+        vec3 snC = mix(vec3(0.70, 0.77, 0.90), vec3(1.0, 1.0, 0.99), clamp(0.55 + sh * 1.6, 0.0, 1.0));
+        rk = mix(rk, snC, clamp(sn, 0.0, 1.0) * 0.96);
+        rk = mix(rk, vec3(0.66, 0.76, 0.88), sstep(0.06, 0.22, dF) * 0.5);   // valley haze
+        col = mix(col, rk, cvF);
+      }
+      vec3 m;
+      vec3 lc;
+
       m = mtn(x, y, 0.575, 0.15, 2.1, 11.0, (t * 0.010), 0.0);
+      m.x = max(m.x, sstep(0.0, 0.002, m.y + treeTips(x * 2.1 + t * 0.010, 70.0, 0.006)));
       lc = mix(vec3(0.36, 0.50, 0.64), vec3(0.50, 0.65, 0.76), clamp((m.y / 0.18), 0.0, 1.0));
       lc = (lc * ((0.92 + clamp((m.z * 2.5), (-0.12), 0.12))));
       lc = mix(lc, vec3(0.30, 0.46, 0.40), (step(0.58, noise2(vec2(((x * 40.0) + (t * 0.19)), (y * 70.0)))) * 0.35));
@@ -4066,6 +4149,7 @@ void main() {
       col = cabinObj(col, p, t, snowA);
       cL2 = col;
       m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, (t * 0.02), 0.0);
+      m.x = max(m.x, sstep(0.0, 0.002, m.y + treeTips(x * 2.6 + t * 0.02, 95.0, 0.007)));
       lc = mix(vec3(0.30, 0.50, 0.38), vec3(0.33, 0.55, 0.30), clamp((m.y / 0.05), 0.0, 1.0));
       lc = (lc * ((0.95 + clamp((m.z * 4.0), (-0.08), 0.08))));
       lc = mix(lc, vec3(0.14, 0.30, 0.17), (step(0.60, noise2(vec2(((x * 90.0) + (t * 0.7)), (y * 160.0)))) * 0.45));
