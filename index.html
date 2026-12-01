@@ -4739,6 +4739,10 @@ init().then(g => {
     if (launched) return;
     if (over) { newGame(); return; }
     if (cleared) { nextLevel(); return; }
+    if (!started) {   // 開場畫面不顯示方塊;第一次觸碰 / 按鍵才讓方塊依序落下,同時顯示 Level 1,代表遊戲開始
+      const now0 = performance.now() / 1000;
+      bricks.forEach(b => { b.born = now0 + 0.05 + ((b.y - TOP) / (BH + GAP) / ROWS) * 0.7 + (b.x / W) * 0.4; });
+    }
     started = true;
     launched = true;
     ring(ball.x + BS / 2, ball.y + BS / 2, [0.6, 0.8, 1, 1], 100, 0.45);
@@ -5165,7 +5169,7 @@ init().then(g => {
 
     const scene = [{ x: 0, y: 0, w: W, h: H, color: [0, 0, 0, 1], kind: 4 }];
     const drawn = [];
-    bricks.forEach((b, i) => {
+    if (started) bricks.forEach((b, i) => {   // 開場畫面(還沒開始)不畫方塊
       const la = b.hitT === undefined ? 0 : Math.max(0, 1 - (t - b.hitT) / 0.5);
       const k = b.born === undefined ? 1 : ease((t - b.born) / 0.5);
       let dy = -(1 - k) * 90, sc = k, col = [b.color[0], b.color[1], b.color[2], BRICK_A];
