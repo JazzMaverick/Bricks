@@ -102,6 +102,7 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
         <button id="fs" class="b3" type="button">Fullscreen</button>
       </div>
       <div class="grp" id="gsp" style="--n:4"><span>Speed</span><button class="b3 on" type="button" data-v="1">x1</button><button class="b3" type="button" data-v="2">x2</button><button class="b3" type="button" data-v="4">x4</button><button class="b3" type="button" data-v="8">x8</button></div>
+      <div class="grp" id="gq" style="--n:3"><span>Quality</span><button class="b3 on" type="button" data-v="0" title="背景全解析度、每幀重畫(預設)">High</button><button class="b3" type="button" data-v="1" title="背景半解析度後放大">Medium</button><button class="b3" type="button" data-v="2" title="背景半解析度、每 2 幀重畫,並省略部分細節">Low</button></div>
       <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
       <div class="btm"><button id="close" class="b3 primary wide" type="button">Resume</button><button id="restart" class="b3 warn wide" type="button" title="回到開場畫面,從第 1 關重新開始">Restart</button></div>
     </div>
@@ -119,6 +120,9 @@ struct Inst { pos: vec2f, size: vec2f, color: vec4f, params: vec4f };
 struct U { light: vec2f, time: f32, night: f32, wx: vec4f, act: array<vec4f, 28> };  // wx = rain, snow, fog intensities; act = background actors (x, leg phase, leg swing, run blend); 15 = near-lane Roadster, 16..18 = Falcon Heavy + pad arms, 19 = far-lane Roadster
 @group(0) @binding(0) var<storage, read> insts: array<Inst>;
 @group(0) @binding(1) var<uniform> u: U;
+// low-resolution background (drawn by its own pass, then stretched over the screen as kind 8)
+@group(0) @binding(2) var bgT: texture_2d<f32>;
+@group(0) @binding(3) var bgS: sampler;
 struct VOut { @builtin(position) p: vec4f, @location(0) c: vec4f, @location(1) uv: vec2f, @location(2) wp: vec2f, @location(3) k: vec4f, @location(4) sz: vec2f };
 
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
@@ -1175,7 +1179,8 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   c = mix(c, vec3f(0.85, 0.80, 0.70), cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.8, 1.6))));
   c = mix(c, vec3f(0.16, 0.20, 0.25), cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.3, 1.1))));
   // chimney smoke: soft puffs rising and drifting right, growing and fading
-  for (var k: i32 = 0; k < 6; k = k + 1) {
+  let nSm: i32 = i32(6.0 - 3.0 * min(u.wx.w, 2.0));   // fewer smoke puffs at lower quality
+  for (var k: i32 = 0; k < nSm; k = k + 1) {
     let f: f32 = fract(t * 0.16 + f32(k) / 6.0 + hv);
     let sp: vec2f = vec2f(4.2 + f * f * 16.0 + sin(f * 7.0 + f32(k) * 2.0 + hv * 6.0) * 1.6, -16.0 - f * 32.0);
     let rr: f32 = 1.3 + f * 4.5;
@@ -1895,6 +1900,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     let f = pow(1.0 - d, 2.0);
     return vec4f(v.c.rgb * f * v.c.a, 0.0);
   }
+  if (kind == 8) { return vec4f(textureSampleLevel(bgT, bgS, v.uv, 0.0).rgb, 1.0); }
   if (kind == 4) {
     // daytime countryside, all procedural. Only a slow parallax drift + moving cars / people / animals / birds.
     let t = u.time;
@@ -1926,8 +1932,9 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       let cHi = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.66, 0.69, 0.75), gl * 0.9);
       // thin high clouds, ~12 px/s
       var cp = vec2f(x * 3.0 + t * 0.06, y * 7.0);
-      var cd = fbm(cp);
-      var cs = fbm(cp + vec2f(0.07, -0.14));
+      var cd = 0.0;
+      var cs = 0.0;
+      if (u.wx.w < 1.5) { cd = fbm(cp); cs = fbm(cp + vec2f(0.07, -0.14)); }   // low quality: no thin high clouds
       var cm = smoothstep(0.36 - 0.18 * ov, 0.60 - 0.10 * ov, cd) * (1.0 - smoothstep(0.34 + 0.2 * ov, 0.54 + 0.2 * ov, y));
       var cshade = clamp(0.55 + (cd - cs) * 3.0, 0.0, 1.0);
       col = mix(col, mix(cLo, cHi, cshade), cm * 0.92);
@@ -2196,6 +2203,7 @@ void main() {
 const GLSL_FS = `#version 300 es
 precision highp float;
 precision highp int;
+uniform sampler2D uBg;   // low-resolution background texture (kind 8)
 uniform vec4 uU[30];   // [0] = (light.xy, time, night), [1] = wx (rain, snow, fog), [2..29] = act[0..27]
 flat in vec4 vC;
 in vec2 vUv;
@@ -3219,7 +3227,8 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   c = mix(c, vec3(0.22, 0.13, 0.08), cov(sdBox(q, vec2(-3.2, -2.3), vec2(1.2, 2.3))));
   c = mix(c, vec3(0.85, 0.80, 0.70), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.8, 1.6))));
   c = mix(c, vec3(0.16, 0.20, 0.25), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))));
-  for (int k = 0; k < 6; k = k + 1) {
+  int nSm = int(6.0 - 3.0 * min(uU[1].w, 2.0));
+  for (int k = 0; k < nSm; k = k + 1) {
     float f = fract(t * 0.16 + float(k) / 6.0 + hv);
     vec2 sp = vec2(4.2 + f * f * 16.0 + sin(f * 7.0 + float(k) * 2.0 + hv * 6.0) * 1.6, -16.0 - f * 32.0);
     float rr = 1.3 + f * 4.5;
@@ -3972,6 +3981,10 @@ void main() {
     fragColor = vec4(((vC.rgb * f) * vC.a), 0.0);
     return;
   }
+  if ((kind == 8)) {
+    fragColor = vec4(textureLod(uBg, vec2(vUv.x, 1.0 - vUv.y), 0.0).rgb, 1.0);
+    return;
+  }
   if ((kind == 4)) {
     float t = uU[0].z;
     vec2 p = vWp;
@@ -3999,8 +4012,9 @@ void main() {
       vec3 cLo = mix(vec3(0.66, 0.72, 0.84), vec3(0.36, 0.39, 0.46), gl);
       vec3 cHi = mix(vec3(1.0, 1.0, 0.99), vec3(0.66, 0.69, 0.75), (gl * 0.9));
       vec2 cp = vec2(((x * 3.0) + (t * 0.06)), (y * 7.0));
-      float cd = fbm(cp);
-      float cs = fbm((cp + vec2(0.07, (-0.14))));
+      float cd = 0.0;
+      float cs = 0.0;
+      if (uU[1].w < 1.5) { cd = fbm(cp); cs = fbm((cp + vec2(0.07, (-0.14)))); }
       float cm = (sstep((0.36 - (0.18 * ov)), (0.60 - (0.10 * ov)), cd) * ((1.0 - sstep((0.34 + (0.2 * ov)), (0.54 + (0.2 * ov)), y))));
       float cshade = clamp((0.55 + (((cd - cs)) * 3.0)), 0.0, 1.0);
       col = mix(col, mix(cLo, cHi, cshade), (cm * 0.92));
@@ -4256,12 +4270,15 @@ async function initWebGPU(canvas) {
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
   const ubuf = device.createBuffer({ size: 32 + 28 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const bind = device.createBindGroup({
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  const dummy = device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.TEXTURE_BINDING });
+  const mkBind = view => device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }],
+    entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }, { binding: 2, resource: view }, { binding: 3, resource: sampler }],
   });
+  const bind = mkBind(dummy.createView());   // used when drawing the background itself (it must not sample its own target)
 
-  return { api: 'webgpu', device, ctx, pipeline, buffer, bind, ubuf, data, MAX: MAXI, FLOATS };
+  return { api: 'webgpu', device, ctx, pipeline, buffer, bind, mkBind, format, ubuf, data, MAX: MAXI, FLOATS, frameN: 0 };
 }
 
 // (re)build every GL resource; also used after a lost context is restored
@@ -4282,6 +4299,8 @@ async function setupGL(g) {
   }
   g.prog = prog;
   g.uloc = gl.getUniformLocation(prog, 'uU');
+  g.bgLoc = gl.getUniformLocation(prog, 'uBg');
+  g.bgTex = null; g.bgFb = null; g.bgW = 0; g.bgH = 0;   // low-resolution background target, (re)made on demand
   g.vao = gl.createVertexArray();
   gl.bindVertexArray(g.vao);
   g.vbo = gl.createBuffer();
@@ -4293,6 +4312,7 @@ async function setupGL(g) {
     gl.vertexAttribDivisor(i, 1);
   }
   gl.useProgram(prog);
+  gl.uniform1i(g.bgLoc, 0);
   gl.viewport(0, 0, g.canvas.width, g.canvas.height);
   gl.disable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
@@ -4304,7 +4324,7 @@ async function setupGL(g) {
 async function initWebGL(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 is not available');
-  const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(120), MAX: MAXI, FLOATS, lost: false };
+  const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(120), MAX: MAXI, FLOATS, lost: false, frameN: 0 };
   await setupGL(g);
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; setStatus('WebGL context lost - waiting for the browser to restore it…', 'err'); });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -4341,12 +4361,20 @@ async function init() {
   }
 }
 
-function render(g, rects, uni) {
-  const n = Math.min(rects.length, g.MAX);
+// rects[0] is the full-screen background (kind 4), the most expensive thing on screen.
+// q.scale < 1: draw it into a smaller off-screen texture and stretch that over the screen (kind 8);
+// q.every > 1: only redraw that texture every q.every frames (bricks, ball, paddle, effects still draw every frame).
+function render(g, rects, uni, q = { scale: 1, every: 1 }) {
+  const lowBg = q.scale < 0.999 && rects.length && rects[0].kind === 4;
+  const all = lowBg ? [rects[0], { ...rects[0], kind: 8 }, ...rects.slice(1)] : rects;
+  const n = Math.min(all.length, g.MAX);
   for (let i = 0; i < n; i++) {
-    const r = rects[i];
+    const r = all[i];
     g.data.set([r.x, r.y, r.w, r.h, ...r.color, r.kind ?? 0, r.sh ?? 24, r.sp ?? 0.5, r.sd ?? 0], i * g.FLOATS);
   }
+  const cw = g.api === 'webgl' ? g.gl.drawingBufferWidth : g.ctx.canvas.width, ch = g.api === 'webgl' ? g.gl.drawingBufferHeight : g.ctx.canvas.height;
+  const bw = Math.max(64, Math.round(cw * q.scale)), bh = Math.max(48, Math.round(ch * q.scale));
+  g.frameN++;
   if (g.api === 'webgl') {
     if (g.lost) return;
     const gl = g.gl;
@@ -4355,14 +4383,65 @@ function render(g, rects, uni) {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, g.data, 0, n * g.FLOATS);
     g.uarr.set(uni.length > g.uarr.length ? uni.slice(0, g.uarr.length) : uni);
     gl.uniform4fv(g.uloc, g.uarr);
+    const attrs = off => { for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, g.FLOATS * 4, i * 16 + off); };
+    let first = 0;
+    if (lowBg) {
+      let fresh = false;
+      if (!g.bgTex || g.bgW !== bw || g.bgH !== bh) {
+        if (g.bgTex) { gl.deleteTexture(g.bgTex); gl.deleteFramebuffer(g.bgFb); }
+        g.bgTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, g.bgTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, bw, bh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        g.bgFb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, g.bgFb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.bgTex, 0);
+        g.bgW = bw; g.bgH = bh; fresh = true;
+      }
+      if (fresh || g.frameN % q.every === 0) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, null);   // never sample the texture we are drawing into
+        gl.bindFramebuffer(gl.FRAMEBUFFER, g.bgFb);
+        gl.viewport(0, 0, bw, bh);
+        attrs(0);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+      }
+      first = 1;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, lowBg ? g.bgTex : null);
+    attrs(first * g.FLOATS * 4);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (n) gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
+    if (n - first > 0) gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n - first);
     return;
   }
   g.device.queue.writeBuffer(g.buffer, 0, g.data, 0, n * g.FLOATS);
   g.device.queue.writeBuffer(g.ubuf, 0, new Float32Array(uni));
-
   const enc = g.device.createCommandEncoder();
+  let first = 0;
+  if (lowBg) {
+    let fresh = false;
+    if (!g.bgTex || g.bgW !== bw || g.bgH !== bh) {
+      if (g.bgTex) g.bgTex.destroy();
+      g.bgTex = g.device.createTexture({ size: [bw, bh], format: g.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      g.bgView = g.bgTex.createView();
+      g.bgBind = g.mkBind(g.bgView);
+      g.bgW = bw; g.bgH = bh; fresh = true;
+    }
+    if (fresh || g.frameN % q.every === 0) {
+      const bp = enc.beginRenderPass({ colorAttachments: [{ view: g.bgView, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }] });
+      bp.setPipeline(g.pipeline);
+      bp.setBindGroup(0, g.bind);
+      bp.draw(6, 1, 0, 0);
+      bp.end();
+    }
+    first = 1;
+  }
   const pass = enc.beginRenderPass({
     colorAttachments: [{
       view: g.ctx.getCurrentTexture().createView(),
@@ -4371,8 +4450,8 @@ function render(g, rects, uni) {
     }],
   });
   pass.setPipeline(g.pipeline);
-  pass.setBindGroup(0, g.bind);
-  pass.draw(6, n);
+  pass.setBindGroup(0, lowBg ? g.bgBind : g.bind);
+  if (n - first > 0) pass.draw(6, n - first, 0, first);
   pass.end();
   g.device.queue.submit([enc.finish()]);
 }
@@ -4557,6 +4636,26 @@ init().then(g => {
     const b = e.target.closest('button'); if (!b) return;
     gs = +b.dataset.v; mark('gsp', gs); b.blur();
   });
+  // 畫質:背景解析度、背景重畫頻率、畫布最高像素密度、細節(傳給 shader 的 wx.w)。記在瀏覽器裡,下次開啟沿用
+  const QUAL = [{ scale: 1, every: 1, dpr: 2 }, { scale: 0.5, every: 1, dpr: 1.5 }, { scale: 0.5, every: 2, dpr: 1 }];
+  let qLv = 0;   // 預設 High
+  try { const v = +localStorage.getItem('breakout-quality'); if (v >= 0 && v <= 2 && localStorage.getItem('breakout-quality') !== null) qLv = v; } catch (e) {}
+  mark('gq', qLv);
+  document.getElementById('gq').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    qLv = +b.dataset.v; mark('gq', qLv); b.blur();
+    try { localStorage.setItem('breakout-quality', qLv); } catch (e) {}
+  });
+  // 畫布的實際像素跟著顯示大小走(最多 1600×1200),不再固定 1600×1200
+  const fitCanvas = () => {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, QUAL[qLv].dpr);
+    let w = Math.round(Math.min(1600, Math.max(320, r.width * dpr)));
+    w -= w % 4;
+    const h = w * 3 / 4;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  };
   document.getElementById('gbk').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const m = +b.dataset.v; b.blur();
@@ -5262,7 +5361,8 @@ init().then(g => {
     scene.push(...fx);
     if (flashA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [flashC[0], flashC[1], flashC[2], flashA], kind: 2 });
     if (pauseA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [0, 0, 0, pauseA * 0.55], kind: 2 });
-    render(g, scene, [lx, ly, t % 20000, nightCur, wxCur[0], wxCur[1], wxCur[2], 0, ...actU]);
+    fitCanvas();
+    render(g, scene, [lx, ly, t % 20000, nightCur, wxCur[0], wxCur[1], wxCur[2], qLv, ...actU], QUAL[qLv]);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
