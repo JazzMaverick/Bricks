@@ -1226,6 +1226,7 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   c = mix(c, vec3f(0.46, 0.44, 0.42) * (0.85 + 0.2 * step(0.5, fract(v * 0.6))), cov(sdBox(q, vec2f(4.2, -13.0), vec2f(1.2, 2.6))));
   // door and window (dark glass in the day; lit at night by cabinLights)
   c = mix(c, vec3f(0.22, 0.13, 0.08), cov(sdBox(q, vec2f(-3.2, -2.3), vec2f(1.2, 2.3))));
+  c = mix(c, vec3f(0.12, 0.11, 0.10), cov(sdBox(q, vec2f(-5.3, -4.9), vec2f(0.55, 0.75))));   // porch lantern beside the door
   c = mix(c, vec3f(0.85, 0.80, 0.70), cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.8, 1.6))));
   c = mix(c, vec3f(0.16, 0.20, 0.25), cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.3, 1.1))));
   // chimney smoke: soft puffs rising and drifting right, growing and fading
@@ -1251,9 +1252,9 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
     if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
     let s: f32 = sign(hash1(id * 4.9 + 3.3) - 0.5);
     let P0: vec2f = b + vec2f(13.0 * s, 0.3);
-    let xr: f32 = b.x + 27.0 * s;
+    let xr: f32 = b.x + 40.0 * s;
     let P2: vec2f = vec2f(xr, mRoadY(xr, sc));
-    let Pm: vec2f = vec2f(b.x + 21.0 * s, P0.y + (P2.y - P0.y) * 0.45);
+    let Pm: vec2f = vec2f(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
     // gravel driveway with a small parking pad beside the cabin
     let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
     c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
@@ -1279,7 +1280,12 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
     cp = mix(cp, vec2f(rx, mRoadY(rx, sc)), onRoad);
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
     let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
-    let q: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
+    // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
+    let ang: f32 = atan(clamp(sl * fx, -0.58, 0.58));
+    let ca: f32 = cos(ang);
+    let sa: f32 = sin(ang);
+    let dm: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y);
+    let q: vec2f = vec2f(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     let hc: f32 = hash1(id * 6.1 + 2.0);
     let bc: vec3f = mix(mix(vec3f(0.78, 0.14, 0.12), vec3f(0.16, 0.34, 0.66), step(0.33, hc)), vec3f(0.90, 0.88, 0.82), step(0.66, hc));
@@ -1305,6 +1311,11 @@ fn cabinLights(p: vec2f, t: f32) -> vec3f {
   let w: vec3f = vec3f(1.0, 0.72, 0.36) * fl;
   var e: vec3f = w * cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2f(2.6, -4.5)) * 0.32) * 0.35;
+  // porch lantern by the door: bright bulb, halo, and a pool of light on the ground in front of the door
+  let pw: vec3f = vec3f(1.0, 0.86, 0.55) * (0.95 + 0.05 * sin(t * 13.0 + id));
+  e = e + pw * cov(length(q - vec2f(-5.3, -4.9)) - 0.6) * 2.2;
+  e = e + pw * exp(-length(q - vec2f(-5.3, -4.9)) * 0.5) * 0.65;
+  e = e + pw * exp(-length((q - vec2f(-4.0, 0.6)) * vec2f(0.28, 0.9))) * 0.30;
   return e;
 }
 // ================= night campfire on the back meadow: big bonfire, dancers circling it, ring of torches =================
@@ -3655,6 +3666,7 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   c = mix(c, vec3(0.46, 0.44, 0.42) * (0.85 + 0.2 * step(0.5, fract(v * 0.6))), cov(sdBox(q, vec2(4.2, -13.0), vec2(1.2, 2.6))));
   // door and window (dark glass in the day; lit at night by cabinLights)
   c = mix(c, vec3(0.22, 0.13, 0.08), cov(sdBox(q, vec2(-3.2, -2.3), vec2(1.2, 2.3))));
+  c = mix(c, vec3(0.12, 0.11, 0.10), cov(sdBox(q, vec2(-5.3, -4.9), vec2(0.55, 0.75))));
   c = mix(c, vec3(0.85, 0.80, 0.70), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.8, 1.6))));
   c = mix(c, vec3(0.16, 0.20, 0.25), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))));
   // chimney smoke: soft puffs rising and drifting right, growing and fading
@@ -3681,9 +3693,9 @@ vec3 cabinDrive(vec3 col, vec2 p, float t) {
     if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
     float s = sign(hash1(id * 4.9 + 3.3) - 0.5);
     vec2 P0 = b + vec2(13.0 * s, 0.3);
-    float xr = b.x + 27.0 * s;
+    float xr = b.x + 40.0 * s;
     vec2 P2 = vec2(xr, mRoadY(xr, sc));
-    vec2 Pm = vec2(b.x + 21.0 * s, P0.y + (P2.y - P0.y) * 0.45);
+    vec2 Pm = vec2(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
     // gravel driveway with a small parking pad beside the cabin
     float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
     c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
@@ -3709,7 +3721,12 @@ vec3 cabinDrive(vec3 col, vec2 p, float t) {
     cp = mix(cp, vec2(rx, mRoadY(rx, sc)), onRoad);
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
     float fx = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
-    vec2 q = vec2((p.x - cp.x) * fx, p.y - cp.y - (p.x - cp.x) * sl);
+    // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
+    float ang = atan(clamp(sl * fx, -0.58, 0.58));
+    float ca = cos(ang);
+    float sa = sin(ang);
+    vec2 dm = vec2((p.x - cp.x) * fx, p.y - cp.y);
+    vec2 q = vec2(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     float hc = hash1(id * 6.1 + 2.0);
     vec3 bc = mix(mix(vec3(0.78, 0.14, 0.12), vec3(0.16, 0.34, 0.66), step(0.33, hc)), vec3(0.90, 0.88, 0.82), step(0.66, hc));
@@ -3735,6 +3752,10 @@ vec3 cabinLights(vec2 p, float t) {
   vec3 w = vec3(1.0, 0.72, 0.36) * fl;
   vec3 e = w * cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2(2.6, -4.5)) * 0.32) * 0.35;
+  vec3 pw = vec3(1.0, 0.86, 0.55) * (0.95 + 0.05 * sin(t * 13.0 + id));
+  e = e + pw * cov(length(q - vec2(-5.3, -4.9)) - 0.6) * 2.2;
+  e = e + pw * exp(-length(q - vec2(-5.3, -4.9)) * 0.5) * 0.65;
+  e = e + pw * exp(-length((q - vec2(-4.0, 0.6)) * vec2(0.28, 0.9))) * 0.30;
   return e;
 }
 
