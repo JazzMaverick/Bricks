@@ -1187,26 +1187,37 @@ fn cabinAt(id: f32, sc: f32) -> vec2f {
   let top: f32 = 0.575 - 0.15 * ridge(xsC, 11.0);
   return vec2f(px, top * 600.0 + 3.5);
 }
+// per-cabin variation: (facing dir +-1, width scale, height scale)
+fn cabinVar(id: f32) -> vec3f {
+  let h2: f32 = hash1(id * 5.7 + 2.3);
+  return vec3f(sign(h2 - 0.5), 0.8 + 0.55 * hash1(id * 9.1 + 0.7), 0.85 + 0.3 * fract(h2 * 7.0));
+}
 fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   var c: vec3f = col;
   let sc: f32 = t * 0.010;
   let xs: f32 = (p.x / 600.0) * 2.1 + sc;
   let id: f32 = floor(xs * 1.8);
   let b: vec2f = cabinAt(id, sc);
-  let q: vec2f = p - b;
+  var q: vec2f = p - b;
   if (abs(q.x - 6.0) > 22.0 || q.y > 3.0 || q.y < -50.0) { return c; }
   let hv: f32 = hash1(id * 3.1 + 5.0);
+  let sv: vec3f = cabinVar(id);   // (facing dir, width scale, height scale)
+  let qo: vec2f = q;
+  q = vec2f(q.x * sv.x / sv.y, q.y / sv.z);   // every cabin faces its own way and has its own size
   let v: f32 = -q.y;
   // log walls with plank lines, shaded on the left
   let dWall: f32 = sdBox(q, vec2f(0.0, -4.0), vec2f(7.0, 4.5));
   var wc: vec3f = mix(vec3f(0.42, 0.27, 0.16), vec3f(0.55, 0.36, 0.22), hv);
   wc = wc * (0.80 + 0.25 * smoothstep(-7.0, 7.0, q.x));
   wc = wc * (1.0 - 0.22 * (1.0 - smoothstep(0.15, 0.45, abs(fract(v / 1.8) - 0.5))));
+  let pl: f32 = step(0.6, fract(hv * 13.0));
+  wc = mix(wc, vec3f(0.86, 0.83, 0.76) * (0.82 + 0.22 * smoothstep(-7.0, 7.0, q.x)), pl);
+  wc = mix(wc, vec3f(0.30, 0.20, 0.13), pl * (1.0 - smoothstep(0.4, 0.8, abs(abs(q.x) - 3.5))));
   c = mix(c, wc, cov(dWall));
   // gable roof with eaves, a little snow on it while it snows
   let hw: f32 = 9.0 - (v - 8.0) * 1.5;
   let dRoof: f32 = max(abs(q.x) - hw, max(8.0 - v, v - 13.6));
-  let rc: vec3f = mix(vec3f(0.36, 0.15, 0.11), vec3f(0.22, 0.24, 0.26), step(0.6, hv)) * (0.85 + 0.25 * smoothstep(0.0, 4.0, q.x));
+  let rc: vec3f = mix(mix(vec3f(0.36, 0.15, 0.11), vec3f(0.22, 0.24, 0.26), step(0.4, fract(hv * 5.3))), vec3f(0.20, 0.30, 0.18), step(0.75, fract(hv * 5.3))) * (0.85 + 0.25 * smoothstep(0.0, 4.0, q.x));
   c = mix(c, rc, cov(dRoof));
   c = mix(c, vec3f(0.95, 0.96, 0.98), cov(max(dRoof, hw - abs(q.x) - 1.6)) * snowA * 0.8);
   // stone chimney
@@ -1219,9 +1230,9 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   let nSm: i32 = i32(6.0 - 3.0 * min(u.wx.w, 2.0));   // fewer smoke puffs at lower quality
   for (var k: i32 = 0; k < nSm; k = k + 1) {
     let f: f32 = fract(t * 0.16 + f32(k) / 6.0 + hv);
-    let sp: vec2f = vec2f(4.2 + f * f * 16.0 + sin(f * 7.0 + f32(k) * 2.0 + hv * 6.0) * 1.6, -16.0 - f * 32.0);
+    let sp: vec2f = vec2f(4.2 * sv.x * sv.y + f * f * 16.0 + sin(f * 7.0 + f32(k) * 2.0 + hv * 6.0) * 1.6, -16.0 * sv.z - f * 32.0);
     let rr: f32 = 1.3 + f * 4.5;
-    let a: f32 = (1.0 - smoothstep(rr * 0.4, rr, length(q - sp))) * smoothstep(0.0, 0.08, f) * (1.0 - f) * 0.75;
+    let a: f32 = (1.0 - smoothstep(rr * 0.4, rr, length(qo - sp))) * smoothstep(0.0, 0.08, f) * (1.0 - f) * 0.75;
     c = mix(c, vec3f(0.84, 0.85, 0.87), a);
   }
   return c;
@@ -1231,13 +1242,37 @@ fn cabinLights(p: vec2f, t: f32) -> vec3f {
   let sc: f32 = t * 0.010;
   let xs: f32 = (p.x / 600.0) * 2.1 + sc;
   let id: f32 = floor(xs * 1.8);
-  let q: vec2f = p - cabinAt(id, sc);
-  if (abs(q.x) > 30.0 || abs(q.y) > 30.0) { return vec3f(0.0); }
+  let q0: vec2f = p - cabinAt(id, sc);
+  if (abs(q0.x) > 30.0 || abs(q0.y) > 30.0) { return vec3f(0.0); }
+  let sv: vec3f = cabinVar(id);
+  let q: vec2f = vec2f(q0.x * sv.x / sv.y, q0.y / sv.z);
   let fl: f32 = 0.92 + 0.08 * sin(t * 7.0 + id * 3.0);
   let w: vec3f = vec3f(1.0, 0.72, 0.36) * fl;
   var e: vec3f = w * cov(sdBox(q, vec2f(2.6, -4.8), vec2f(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2f(2.6, -4.5)) * 0.32) * 0.35;
   return e;
+}
+// middle hills detail: scattered conifers, meadow clearings and rock outcrops (md = depth below the ridge)
+fn midDetail(lc0: vec3f, p: vec2f, t: f32, xs: f32, y: f32, md: f32) -> vec3f {
+  var lc: vec3f = lc0;
+  let mead: f32 = noise2(vec2f(xs * 7.0 + 3.0, y * 16.0));
+  lc = mix(lc, vec3f(0.50, 0.62, 0.52), smoothstep(0.60, 0.72, mead) * 0.45);   // meadow clearings
+  if (md < 0.006) { return lc; }
+  let pp: vec2f = vec2f(p.x + t * (0.010 / 2.1 * 600.0), p.y);
+  let cs: vec2f = vec2f(4.6, 5.2);
+  let cell: vec2f = floor(pp / cs);
+  let hh: f32 = hash2(cell);
+  let fN: f32 = noise2(vec2f(xs * 5.0, y * 12.0));
+  if (hh < 0.02 + 0.55 * fN * fN - 0.5 * smoothstep(0.6, 0.72, mead)) {
+    let ctr: vec2f = (cell + vec2f(0.5 + 0.5 * (fract(hh * 7.31) - 0.5), 0.72 + 0.25 * fract(hh * 13.7))) * cs;
+    let d: vec2f = pp - ctr;
+    let th: f32 = 3.0 + 2.6 * fract(hh * 29.3);
+    let wdt: f32 = (d.y + th) / th * 1.9;
+    let dT: f32 = max(abs(d.x) - wdt, max(-th - d.y, d.y));
+    let tc: vec3f = mix(vec3f(0.13, 0.25, 0.27), vec3f(0.24, 0.38, 0.34), step(0.0, d.x));
+    lc = mix(lc, tc, cov(dT) * 0.85);
+  }
+  return lc;
 }
 // sun / moon path across the sky: k = 0 (rising at the left) .. 1 (setting at the right)
 fn skyPath(k: f32) -> vec2f {
@@ -2004,10 +2039,10 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       let dF: f32 = y - topF;
       let cvF: f32 = smoothstep(0.0, 0.0025, dF);
       if (cvF > 0.0) {
-        let dhdx: f32 = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
+        let dhdx: f32 = (ridge(xsF + 0.012, 3.0) - ridge(xsF - 0.012, 3.0)) * 10.4;
         let sd: f32 = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
         let fl: f32 = clamp(dhdx * 2.5, -1.0, 1.0);   // which flank: spurs run down and away from the crest
-        let sr: vec3f = mix(spurRel(xsF, x, y, -1.0), spurRel(xsF, x, y, 1.0), smoothstep(-1.0, 1.0, fl));   // blend both flanks: no seam at peaks
+        let sr: vec3f = spurRel(xsF, x, y, fl * 0.5);   // one evaluation (keeps the shader small for mobile GPUs)
         let h0: f32 = sr.x;
         let hx: f32 = sr.y;
         let hy: f32 = sr.z;
@@ -2028,6 +2063,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
         fc = mix(fc, vec3f(0.78, 0.83, 0.90), step(0.8, noise2(vec2f(xsF * 520.0, y * 640.0))) * 0.4 * snowA);   // snow on the tree tops only while it snows
         rk = mix(rk, fc, fo);
         rk = mix(rk, vec3f(0.55, 0.66, 0.82), smoothstep(0.08, 0.20, dF) * 0.3);   // valley haze
+        rk = mix(rk, vec3f(0.80, 0.86, 0.94), 0.5);   // lighter by half: distant haze
         col = mix(col, rk, cvF);
       }
       // sea of clouds around the far range's waist: billowy top edge, sunlit tops, soft shading below, slow drift
@@ -2036,14 +2072,13 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
         let cbx: f32 = cxs * 16.0 + 0.6 * noise2(vec2f(cxs * 5.0, 2.0));
           let cbf: f32 = fract(cbx) * 2.0 - 1.0;
           let bump: f32 = sqrt(max(0.0, 1.0 - cbf * cbf)) * (0.4 + 0.6 * hash1(floor(cbx)));   // round billows
-          let ctop: f32 = 0.452 - 0.008 * noise2(vec2f(cxs * 6.0, 1.7)) - 0.011 * bump - 0.003 * noise2(vec2f(cxs * 70.0, 8.1));
+          let ctop: f32 = 0.452 - 0.008 * noise2(vec2f(cxs * 6.0, 1.7)) - 0.011 * bump + 0.012 * sin(t * 0.045) + 0.012 * (noise2(vec2f(cxs * 3.0, t * 0.025)) - 0.5);   // height rises and sinks over time, differently along the range
         let cd: f32 = y - ctop;
         let ca: f32 = smoothstep(-0.002, 0.005, cd) * (0.80 + 0.15 * noise2(vec2f(cxs * 40.0, y * 50.0)));
         if (ca > 0.0) {
-          let bil: f32 = noise2(vec2f(cxs * 30.0, y * 70.0 - t * 0.01));
-          var cc: vec3f = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.74, 0.80, 0.90), smoothstep(0.0, 0.03, cd) * 0.8 + (bil - 0.5) * 0.25);
+          var cc: vec3f = mix(vec3f(1.0, 1.0, 0.99), vec3f(0.74, 0.80, 0.90), smoothstep(0.0, 0.03, cd) * 0.8);
           cc = cc * (0.92 + 0.08 * (1.0 - snowA));
-          col = mix(col, cc, clamp(ca, 0.0, 1.0) * 0.5);   // half density: the mountain shows through
+          col = mix(col, cc, clamp(ca, 0.0, 1.0) * clamp((0.25 + 0.25 * (1.0 + sin(t * 0.031 + 1.3))) * (0.5 + noise2(vec2f(cxs * 2.5 + 3.0, t * 0.02))), 0.05, 0.85));   // density ~50% on average, thickens and thins over time and along the range
         }
       }
       var m: vec3f;
@@ -2055,6 +2090,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = lc * (0.92 + clamp(m.z * 2.5, -0.12, 0.12));
       lc = mix(lc, vec3f(0.30, 0.46, 0.40), step(0.58, noise2(vec2f(x * 40.0 + t * 0.19, y * 70.0))) * 0.35);
       lc = lc * (0.94 + 0.10 * noise2(vec2f((x + t * 0.00476) * 160.0, y * 260.0)));   // forest canopy texture
+      lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);   // conifers, meadows, rock outcrops
       col = mix(col, lc, m.x);
       col = mtnRoad(col, p, t, m.x);   // winding mountain road with cars
       col = cabinObj(col, p, t, snowA);   // cabins on the ridge, chimney smoke
@@ -2157,8 +2193,8 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       let gB = noise2(vec2f(sx * 0.08, p.y * 0.1));
       var gc = mix(vec3f(0.32, 0.58, 0.21), vec3f(0.20, 0.40, 0.14), clamp((p.y - 509.0) / 91.0, 0.0, 1.0));
       gc = gc * (0.82 + 0.30 * gA) * (0.90 + 0.20 * gB);
-      let bwv: f32 = sin(t * 1.4 + sx * 0.02) * 0.35;   // blades lean with the wind
-      gc = gc * (0.84 + 0.30 * noise2(vec2f(sx * 1.1 + (p.y - 509.0) * bwv, p.y * 0.12)));
+      let bwv: f32 = sin(t * 1.1) * 1.2 + sin(t * 2.3) * 0.5;   // blades sway a little with the wind (same for every row: no wave bands)
+      gc = gc * (0.86 + 0.26 * noise2(vec2f(sx * 0.5 + bwv, p.y * 0.12)));   // blade streaks kept coarse so they do not alias on phones
       let fcell = vec2f(sx / 11.0, p.y / 11.0);
       let fh = hash2(floor(fcell));
       if (fh > 0.955) {
@@ -3300,11 +3336,17 @@ vec3 mtnLights(vec2 p, float t) {
   e = e + mCarL(p, t, sc, ry, 9.0, 0.80, -1.0);
   return e;
 }
+// mountain cabins: one per cell of the scrolled forest range (about 5 on screen), sitting on the ridge line
 vec2 cabinAt(float id, float sc) {
   float xsC = (id + 0.30 + 0.40 * hash1(id * 7.3 + 1.0)) / 1.8;
   float px = (xsC - sc) / 2.1 * 600.0;
   float top = 0.575 - 0.15 * ridge(xsC, 11.0);
   return vec2(px, top * 600.0 + 3.5);
+}
+// per-cabin variation: (facing dir +-1, width scale, height scale)
+vec3 cabinVar(float id) {
+  float h2 = hash1(id * 5.7 + 2.3);
+  return vec3(sign(h2 - 0.5), 0.8 + 0.55 * hash1(id * 9.1 + 0.7), 0.85 + 0.3 * fract(h2 * 7.0));
 }
 vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   vec3 c = col;
@@ -3315,43 +3357,80 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   vec2 q = p - b;
   if (abs(q.x - 6.0) > 22.0 || q.y > 3.0 || q.y < -50.0) { return c; }
   float hv = hash1(id * 3.1 + 5.0);
+  vec3 sv = cabinVar(id);   // (facing dir, width scale, height scale)
+  vec2 qo = q;
+  q = vec2(q.x * sv.x / sv.y, q.y / sv.z);   // every cabin faces its own way and has its own size
   float v = -q.y;
+  // log walls with plank lines, shaded on the left
   float dWall = sdBox(q, vec2(0.0, -4.0), vec2(7.0, 4.5));
   vec3 wc = mix(vec3(0.42, 0.27, 0.16), vec3(0.55, 0.36, 0.22), hv);
   wc = wc * (0.80 + 0.25 * sstep(-7.0, 7.0, q.x));
   wc = wc * (1.0 - 0.22 * (1.0 - sstep(0.15, 0.45, abs(fract(v / 1.8) - 0.5))));
+  float pl = step(0.6, fract(hv * 13.0));
+  wc = mix(wc, vec3(0.86, 0.83, 0.76) * (0.82 + 0.22 * sstep(-7.0, 7.0, q.x)), pl);
+  wc = mix(wc, vec3(0.30, 0.20, 0.13), pl * (1.0 - sstep(0.4, 0.8, abs(abs(q.x) - 3.5))));
   c = mix(c, wc, cov(dWall));
+  // gable roof with eaves, a little snow on it while it snows
   float hw = 9.0 - (v - 8.0) * 1.5;
   float dRoof = max(abs(q.x) - hw, max(8.0 - v, v - 13.6));
-  vec3 rc = mix(vec3(0.36, 0.15, 0.11), vec3(0.22, 0.24, 0.26), step(0.6, hv)) * (0.85 + 0.25 * sstep(0.0, 4.0, q.x));
+  vec3 rc = mix(mix(vec3(0.36, 0.15, 0.11), vec3(0.22, 0.24, 0.26), step(0.4, fract(hv * 5.3))), vec3(0.20, 0.30, 0.18), step(0.75, fract(hv * 5.3))) * (0.85 + 0.25 * sstep(0.0, 4.0, q.x));
   c = mix(c, rc, cov(dRoof));
   c = mix(c, vec3(0.95, 0.96, 0.98), cov(max(dRoof, hw - abs(q.x) - 1.6)) * snowA * 0.8);
+  // stone chimney
   c = mix(c, vec3(0.46, 0.44, 0.42) * (0.85 + 0.2 * step(0.5, fract(v * 0.6))), cov(sdBox(q, vec2(4.2, -13.0), vec2(1.2, 2.6))));
+  // door and window (dark glass in the day; lit at night by cabinLights)
   c = mix(c, vec3(0.22, 0.13, 0.08), cov(sdBox(q, vec2(-3.2, -2.3), vec2(1.2, 2.3))));
   c = mix(c, vec3(0.85, 0.80, 0.70), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.8, 1.6))));
   c = mix(c, vec3(0.16, 0.20, 0.25), cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))));
-  int nSm = int(6.0 - 3.0 * min(uU[1].w, 2.0));
+  // chimney smoke: soft puffs rising and drifting right, growing and fading
+  int nSm = int(6.0 - 3.0 * min(uU[1].w, 2.0));   // fewer smoke puffs at lower quality
   for (int k = 0; k < nSm; k = k + 1) {
     float f = fract(t * 0.16 + float(k) / 6.0 + hv);
-    vec2 sp = vec2(4.2 + f * f * 16.0 + sin(f * 7.0 + float(k) * 2.0 + hv * 6.0) * 1.6, -16.0 - f * 32.0);
+    vec2 sp = vec2(4.2 * sv.x * sv.y + f * f * 16.0 + sin(f * 7.0 + float(k) * 2.0 + hv * 6.0) * 1.6, -16.0 * sv.z - f * 32.0);
     float rr = 1.3 + f * 4.5;
-    float a = (1.0 - sstep(rr * 0.4, rr, length(q - sp))) * sstep(0.0, 0.08, f) * (1.0 - f) * 0.75;
+    float a = (1.0 - sstep(rr * 0.4, rr, length(qo - sp))) * sstep(0.0, 0.08, f) * (1.0 - f) * 0.75;
     c = mix(c, vec3(0.84, 0.85, 0.87), a);
   }
   return c;
 }
+// night: warm light in the cabin windows + a soft glow around them
 vec3 cabinLights(vec2 p, float t) {
   float sc = t * 0.010;
   float xs = (p.x / 600.0) * 2.1 + sc;
   float id = floor(xs * 1.8);
-  vec2 q = p - cabinAt(id, sc);
-  if (abs(q.x) > 30.0 || abs(q.y) > 30.0) { return vec3(0.0); }
+  vec2 q0 = p - cabinAt(id, sc);
+  if (abs(q0.x) > 30.0 || abs(q0.y) > 30.0) { return vec3(0.0); }
+  vec3 sv = cabinVar(id);
+  vec2 q = vec2(q0.x * sv.x / sv.y, q0.y / sv.z);
   float fl = 0.92 + 0.08 * sin(t * 7.0 + id * 3.0);
   vec3 w = vec3(1.0, 0.72, 0.36) * fl;
   vec3 e = w * cov(sdBox(q, vec2(2.6, -4.8), vec2(1.3, 1.1))) * 1.6;
   e = e + w * exp(-length(q - vec2(2.6, -4.5)) * 0.32) * 0.35;
   return e;
 }
+
+vec3 midDetail(vec3 lc0, vec2 p, float t, float xs, float y, float md) {
+  vec3 lc = lc0;
+  float mead = noise2(vec2(xs * 7.0 + 3.0, y * 16.0));
+  lc = mix(lc, vec3(0.50, 0.62, 0.52), sstep(0.60, 0.72, mead) * 0.45);   // meadow clearings
+  if (md < 0.006) { return lc; }
+  vec2 pp = vec2(p.x + t * (0.010 / 2.1 * 600.0), p.y);
+  vec2 cs = vec2(4.6, 5.2);
+  vec2 cell = floor(pp / cs);
+  float hh = hash2(cell);
+  float fN = noise2(vec2(xs * 5.0, y * 12.0));
+  if (hh < 0.02 + 0.55 * fN * fN - 0.5 * sstep(0.6, 0.72, mead)) {
+    vec2 ctr = (cell + vec2(0.5 + 0.5 * (fract(hh * 7.31) - 0.5), 0.72 + 0.25 * fract(hh * 13.7))) * cs;
+    vec2 d = pp - ctr;
+    float th = 3.0 + 2.6 * fract(hh * 29.3);
+    float wdt = (d.y + th) / th * 1.9;
+    float dT = max(abs(d.x) - wdt, max(-th - d.y, d.y));
+    vec3 tc = mix(vec3(0.13, 0.25, 0.27), vec3(0.24, 0.38, 0.34), step(0.0, d.x));
+    lc = mix(lc, tc, cov(dT) * 0.85);
+  }
+  return lc;
+}
+
 vec2 skyPath(float k) {
   return vec2(40.0 + 720.0 * k, 180.0 - 145.0 * sin(3.14159 * clamp(k, 0.0, 1.0)));
 }
@@ -4146,10 +4225,10 @@ void main() {
       float dF = y - topF;
       float cvF = sstep(0.0, 0.0025, dF);
       if (cvF > 0.0) {
-        float dhdx = (farTop(xsF - 0.012) - farTop(xsF + 0.012)) * 40.0;
+        float dhdx = (ridge(xsF + 0.012, 3.0) - ridge(xsF - 0.012, 3.0)) * 10.4;
         float sd = 1.0 - 2.0 * cel.y;   // sun on the left lights slopes facing left
         float fl = clamp(dhdx * 2.5, -1.0, 1.0);   // which flank: spurs run down and away from the crest
-        vec3 sr = mix(spurRel(xsF, x, y, -1.0), spurRel(xsF, x, y, 1.0), smoothstep(-1.0, 1.0, fl));   // blend both flanks: no seam at peaks
+        vec3 sr = spurRel(xsF, x, y, fl * 0.5);   // one evaluation (keeps the shader small for mobile GPUs)
         float h0 = sr.x;
         float hx = sr.y;
         float hy = sr.z;
@@ -4170,6 +4249,7 @@ void main() {
         fc = mix(fc, vec3(0.78, 0.83, 0.90), step(0.8, noise2(vec2(xsF * 520.0, y * 640.0))) * 0.4 * snowA);   // snow on the tree tops only while it snows
         rk = mix(rk, fc, fo);
         rk = mix(rk, vec3(0.55, 0.66, 0.82), sstep(0.08, 0.20, dF) * 0.3);   // valley haze
+        rk = mix(rk, vec3(0.80, 0.86, 0.94), 0.5);   // lighter by half: distant haze
         col = mix(col, rk, cvF);
       }
       // sea of clouds around the far range's waist: billowy top edge, sunlit tops, soft shading below, slow drift
@@ -4178,14 +4258,13 @@ void main() {
         float cbx = cxs * 16.0 + 0.6 * noise2(vec2(cxs * 5.0, 2.0));
           float cbf = fract(cbx) * 2.0 - 1.0;
           float bump = sqrt(max(0.0, 1.0 - cbf * cbf)) * (0.4 + 0.6 * hash1(floor(cbx)));   // round billows
-          float ctop = 0.452 - 0.008 * noise2(vec2(cxs * 6.0, 1.7)) - 0.011 * bump - 0.003 * noise2(vec2(cxs * 70.0, 8.1));
+          float ctop = 0.452 - 0.008 * noise2(vec2(cxs * 6.0, 1.7)) - 0.011 * bump + 0.012 * sin(t * 0.045) + 0.012 * (noise2(vec2(cxs * 3.0, t * 0.025)) - 0.5);   // height rises and sinks over time, differently along the range
         float cd = y - ctop;
         float ca = sstep(-0.002, 0.005, cd) * (0.80 + 0.15 * noise2(vec2(cxs * 40.0, y * 50.0)));
         if (ca > 0.0) {
-          float bil = noise2(vec2(cxs * 30.0, y * 70.0 - t * 0.01));
-          vec3 cc = mix(vec3(1.0, 1.0, 0.99), vec3(0.74, 0.80, 0.90), sstep(0.0, 0.03, cd) * 0.8 + (bil - 0.5) * 0.25);
+          vec3 cc = mix(vec3(1.0, 1.0, 0.99), vec3(0.74, 0.80, 0.90), sstep(0.0, 0.03, cd) * 0.8);
           cc = cc * (0.92 + 0.08 * (1.0 - snowA));
-          col = mix(col, cc, clamp(ca, 0.0, 1.0) * 0.5);   // half density: the mountain shows through
+          col = mix(col, cc, clamp(ca, 0.0, 1.0) * clamp((0.25 + 0.25 * (1.0 + sin(t * 0.031 + 1.3))) * (0.5 + noise2(vec2(cxs * 2.5 + 3.0, t * 0.02))), 0.05, 0.85));   // density ~50% on average, thickens and thins over time and along the range
         }
       }
       vec3 m;
@@ -4197,6 +4276,7 @@ void main() {
       lc = (lc * ((0.92 + clamp((m.z * 2.5), (-0.12), 0.12))));
       lc = mix(lc, vec3(0.30, 0.46, 0.40), (step(0.58, noise2(vec2(((x * 40.0) + (t * 0.19)), (y * 70.0)))) * 0.35));
       lc = lc * (0.94 + 0.10 * noise2(vec2((x + t * 0.00476) * 160.0, y * 260.0)));
+      lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);
       col = mix(col, lc, m.x);
       col = mtnRoad(col, p, t, m.x);
       col = cabinObj(col, p, t, snowA);
@@ -4285,8 +4365,8 @@ void main() {
       float gB = noise2(vec2((sx * 0.08), (p.y * 0.1)));
       vec3 gc = mix(vec3(0.32, 0.58, 0.21), vec3(0.20, 0.40, 0.14), clamp((((p.y - 509.0)) / 91.0), 0.0, 1.0));
       gc = ((gc * ((0.82 + (0.30 * gA)))) * ((0.90 + (0.20 * gB))));
-      float bwv = sin(t * 1.4 + sx * 0.02) * 0.35;
-      gc = gc * (0.84 + 0.30 * noise2(vec2(sx * 1.1 + (p.y - 509.0) * bwv, p.y * 0.12)));
+      float bwv = sin(t * 1.1) * 1.2 + sin(t * 2.3) * 0.5;
+      gc = gc * (0.86 + 0.26 * noise2(vec2(sx * 0.5 + bwv, p.y * 0.12)));
       vec2 fcell = vec2((sx / 11.0), (p.y / 11.0));
       float fh = hash2(floor(fcell));
       if ((fh > 0.955)) {
@@ -4385,7 +4465,10 @@ void main() {
 
 const MAXI = 4096, FLOATS = 12;
 const QS = new URLSearchParams(location.search);
-const FORCE_GL = QS.has('gl') || QS.get('renderer') === 'webgl';   // ?gl or ?renderer=webgl skips WebGPU
+const IS_MOBILE = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+// ?gl or ?renderer=webgl skips WebGPU. Phones / tablets use WebGL 2 by default: some mobile GPUs garble this large
+// WebGPU background shader into blocky tiles, while WebGL 2 draws it fine. ?renderer=webgpu forces WebGPU anyway.
+const FORCE_GL = QS.has('gl') || QS.get('renderer') === 'webgl' || (IS_MOBILE && QS.get('renderer') !== 'webgpu');
 let canvasClaimed = false;   // a canvas keeps the first context type it was given, so after a failed WebGPU attempt WebGL needs a clean one
 
 async function initWebGPU(canvas) {
