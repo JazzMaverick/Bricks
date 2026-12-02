@@ -1241,7 +1241,8 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   return c;
 }
 // driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
-// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only
+// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only;
+// mode 2 (night, pass col = 0): returns the moving cars' headlights + beam and red tail lights as added light
 fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
   let sc: f32 = t * 0.010;
   let xs: f32 = (p.x / 600.0) * 2.1 + sc;
@@ -1290,6 +1291,13 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
     let sa: f32 = sin(ang);
     let dm: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y);
     let q: vec2f = vec2f(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
+    if (mode > 1.5) {
+      let mv: f32 = goOut + comeIn + onRoad * (1.0 - away);   // lights on only while driving
+      let gl: f32 = exp(-length(q - vec2f(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
+      let tl: f32 = exp(-length(q - vec2f(-3.4, -1.4)) * 1.0) * 0.7;
+      c = c + (vec3f(1.0, 0.92, 0.70) * gl + vec3f(1.0, 0.15, 0.10) * tl) * a * min(mv, 1.0);
+      continue;
+    }
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     let hc: f32 = hash1(id * 6.1 + 2.0);
     let bc: vec3f = mix(mix(vec3f(0.78, 0.14, 0.12), vec3f(0.16, 0.34, 0.66), step(0.33, hc)), vec3f(0.90, 0.88, 0.82), step(0.66, hc));
@@ -1825,6 +1833,29 @@ fn dogObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, st: vec4f, t: f32) ->
   c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - (hc + vec2f(1.4, -0.9))) - 0.6) * s));
   c = mix(c, vec3f(0.95, 0.95, 0.95), cov((length(q - (hc + vec2f(1.6, -1.1))) - 0.2) * s) * 0.8);
   return c;
+}
+// birds flying into the distance (or, for j = 3, coming out of it): seen from behind / the front, shrinking toward the horizon
+fn depthBird(col: vec3f, p: vec2f, t: f32, j: i32) -> vec3f {
+  let fj: f32 = f32(j);
+  let P: f32 = 16.0 + 5.0 * fj;
+  let cyc: f32 = floor(t / P + fj * 0.37);
+  var f: f32 = fract(t / P + fj * 0.37);
+  if (j == 3) { f = 1.0 - f; }   // this one approaches
+  let h1: f32 = hash1(cyc * 7.13 + fj * 13.7);
+  let h2: f32 = hash1(cyc * 3.71 + fj * 5.3 + 1.0);
+  let st: vec2f = vec2f(90.0 + 620.0 * h1, 175.0 + 120.0 * h2);   // near: low in the sky / over the hills
+  let en: vec2f = vec2f(st.x * 0.55 + 180.0 + (h2 - 0.5) * 260.0, 218.0 + 14.0 * h1);   // far: near the horizon
+  let z: f32 = mix(1.0, 16.0, f * f);
+  let k: f32 = 1.0 / z;
+  let pos: vec2f = en + (st - en) * k + vec2f(sin(t * 0.9 + fj) * 6.0, sin(t * 1.3 + fj * 2.0) * 3.0) * k;
+  let s: f32 = 0.95 * k;
+  let vis: f32 = smoothstep(0.0, 0.06, f) * (1.0 - smoothstep(0.80, 0.97, f));
+  if (vis < 0.01 || abs(p.x - pos.x) > 26.0 * s + 2.0 || abs(p.y - pos.y) > 18.0 * s + 2.0) { return col; }
+  var kd: i32 = 2;   // gull, crow, eagle, gull
+  if (j == 1) { kd = 3; }
+  if (j == 2) { kd = 1; }
+  let bc: vec3f = birdSp(col, p, pos.x, pos.y, max(s, 0.08), 1.0, fj * 1.7, t, kd);
+  return mix(col, bc, vis);
 }
 fn birdObj(col: vec3f, p: vec2f, bx: f32, by: f32, s: f32, dir: f32, ph: f32, t: f32) -> vec3f {
   var c = col;
@@ -2520,6 +2551,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = birdSp(col, p, lane(t, 52.0, 0.10, -1.0), 140.0 + sin(t * 1.3) * 9.0, 0.8, -1.0, 0.7, t, 3);
     col = birdSp(col, p, lane(t, 70.0, 0.45, 1.0), 255.0 + sin(t * 2.2) * 28.0, 0.7, 1.0, 2.1, t, 4);
     col = birdSp(col, p, lane(t, 20.0, 0.05, -1.0), 60.0 + sin(t * 0.4) * 8.0, 1.0, -1.0, 0.4, t, 5);
+    for (var j: i32 = 0; j < 4; j = j + 1) { col = depthBird(col, p, t, j); }   // birds flying off into the distance (and one coming closer)
     col = mix(cBird, col, 1.0 - slp);
     let preW = col;
 
@@ -2556,7 +2588,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       nc = nc + vec3f(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;   // faint beam in the air
       let cpL: vec4f = campLights(p, t, nt);   // bonfire light on the meadow
       nc = mix(nc, col * vec3f(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
+      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3f(0.0), p, t, 2.0)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
     let nW: f32 = 1.0 - 0.45 * nt;   // at night rain streaks / snowflakes are thinner and dimmer
@@ -3687,7 +3719,8 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
 }
 // night: warm light in the cabin windows + a soft glow around them
 // driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
-// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only
+// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only;
+// mode 2 (night, pass col = 0): returns the moving cars' headlights + beam and red tail lights as added light
 vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
   float sc = t * 0.010;
   float xs = (p.x / 600.0) * 2.1 + sc;
@@ -3736,6 +3769,13 @@ vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
     float sa = sin(ang);
     vec2 dm = vec2((p.x - cp.x) * fx, p.y - cp.y);
     vec2 q = vec2(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
+    if (mode > 1.5) {
+      float mv = goOut + comeIn + onRoad * (1.0 - away);   // lights on only while driving
+      float gl = exp(-length(q - vec2(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
+      float tl = exp(-length(q - vec2(-3.4, -1.4)) * 1.0) * 0.7;
+      c = c + (vec3(1.0, 0.92, 0.70) * gl + vec3(1.0, 0.15, 0.10) * tl) * a * min(mv, 1.0);
+      continue;
+    }
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     float hc = hash1(id * 6.1 + 2.0);
     vec3 bc = mix(mix(vec3(0.78, 0.14, 0.12), vec3(0.16, 0.34, 0.66), step(0.33, hc)), vec3(0.90, 0.88, 0.82), step(0.66, hc));
@@ -4271,6 +4311,30 @@ vec3 dogObj(vec3 col, vec2 p, float gy, float s, float dir, vec4 st, float t) {
   c = mix(c, vec3(0.95, 0.95, 0.95), cov((length(q - (hc + vec2(1.6, -1.1))) - 0.2) * s) * 0.8);
   return c;
 }
+// birds flying into the distance (or, for j = 3, coming out of it): seen from behind / the front, shrinking toward the horizon
+vec3 depthBird(vec3 col, vec2 p, float t, int j) {
+  float fj = float(j);
+  float P = 16.0 + 5.0 * fj;
+  float cyc = floor(t / P + fj * 0.37);
+  float f = fract(t / P + fj * 0.37);
+  if (j == 3) { f = 1.0 - f; }   // this one approaches
+  float h1 = hash1(cyc * 7.13 + fj * 13.7);
+  float h2 = hash1(cyc * 3.71 + fj * 5.3 + 1.0);
+  vec2 st = vec2(90.0 + 620.0 * h1, 175.0 + 120.0 * h2);   // near: low in the sky / over the hills
+  vec2 en = vec2(st.x * 0.55 + 180.0 + (h2 - 0.5) * 260.0, 218.0 + 14.0 * h1);   // far: near the horizon
+  float z = mix(1.0, 16.0, f * f);
+  float k = 1.0 / z;
+  vec2 pos = en + (st - en) * k + vec2(sin(t * 0.9 + fj) * 6.0, sin(t * 1.3 + fj * 2.0) * 3.0) * k;
+  float s = 0.95 * k;
+  float vis = sstep(0.0, 0.06, f) * (1.0 - sstep(0.80, 0.97, f));
+  if (vis < 0.01 || abs(p.x - pos.x) > 26.0 * s + 2.0 || abs(p.y - pos.y) > 18.0 * s + 2.0) { return col; }
+  int kd = 2;   // gull, crow, eagle, gull
+  if (j == 1) { kd = 3; }
+  if (j == 2) { kd = 1; }
+  vec3 bc = birdSp(col, p, pos.x, pos.y, max(s, 0.08), 1.0, fj * 1.7, t, kd);
+  return mix(col, bc, vis);
+}
+
 vec3 birdObj(vec3 col, vec2 p, float bx, float by, float s, float dir, float ph, float t) {
   vec3 c = col;
   vec2 q = (vec2((((p.x - bx)) * dir), (p.y - by)) / s);
@@ -4979,6 +5043,7 @@ void main() {
     col = birdSp(col, p, lane(t, 52.0, 0.10, -1.0), 140.0 + sin(t * 1.3) * 9.0, 0.8, -1.0, 0.7, t, 3);
     col = birdSp(col, p, lane(t, 70.0, 0.45, 1.0), 255.0 + sin(t * 2.2) * 28.0, 0.7, 1.0, 2.1, t, 4);
     col = birdSp(col, p, lane(t, 20.0, 0.05, -1.0), 60.0 + sin(t * 0.4) * 8.0, 1.0, -1.0, 0.4, t, 5);
+    for (int j = 0; j < 4; j = j + 1) { col = depthBird(col, p, t, j); }
     col = mix(cBird, col, 1.0 - slp);
     vec3 preW = col;
     col = mix(col, (vec3(dot(col, vec3(0.30, 0.59, 0.11))) * 0.8), (rainA * 0.4));
@@ -5012,7 +5077,7 @@ void main() {
       nc = nc + vec3(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;
       vec4 cpL = campLights(p, t, nt);
       nc = mix(nc, col * vec3(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
+      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3(0.0), p, t, 2.0)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
       col = mix(col, nc, nt);
     }
     float nW = 1.0 - 0.45 * nt;
