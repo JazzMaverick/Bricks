@@ -265,6 +265,20 @@ fn wanX(t: f32, v: f32, ph: f32) -> f32 {
   let a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
 }
+// rest cycle of a wandering animal (55 s): walks, slows to a stop (41..45), lies down (45..47.5), rests,
+// stands up (52.5..55), then eases back into walking (0..2).
+// x = its own clock (eased, frozen while resting; drives position and legs), y = how far it is lying down (0..1)
+fn wanC(t: f32, ph: f32) -> vec2f {
+  let tt = t + ph * 55.0;
+  let k = floor(tt / 55.0);
+  let r = tt - k * 55.0;
+  var m: f32 = 42.0;
+  if (r < 2.0) { m = r * r / 4.0; }
+  else if (r < 41.0) { m = r - 1.0; }
+  else if (r < 45.0) { let u = (r - 41.0) / 4.0; m = 40.0 + 4.0 * (u - u * u / 2.0); }
+  let lk = smoothstep(45.0, 47.5, r) * (1.0 - smoothstep(52.5, 55.0, r));
+  return vec2f(k * 42.0 + m - ph * 55.0, lk);
+}
 // depth offset from the animal's own ground line g: wanders across the whole back meadow, y 388 (far) .. 428 (near)
 fn wanZ(t: f32, v: f32, ph: f32, g: f32) -> f32 {
   return 408.0 - g + 20.0 * sin(t * v / 230.0 + ph * 11.0);
@@ -274,8 +288,8 @@ fn wanZ(t: f32, v: f32, ph: f32, g: f32) -> f32 {
 fn turnV(ch: f32, sz: f32) -> vec3f {
   let ac = abs(ch);
   let fc = step(0.0, ch) * 2.0 - 1.0;
-  let tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.45, 0.45) * smoothstep(0.1, 0.4, ac);
-  return vec3f(fc, tl, 0.25 + 0.75 * ac);
+  let tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.32, 0.32) * smoothstep(0.1, 0.4, ac);
+  return vec3f(fc, tl, 0.2 + 0.8 * sqrt(ac));
 }
 fn wanV(t: f32, v: f32, ph: f32) -> vec3f {
   let a = t * v / 360.0 + ph * 6.2832;
@@ -2487,22 +2501,22 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
 
     // ---- grazing animals ----
     // positions and walk / run / dash / stop states come from the JS actor simulation (u.act)
-    { let aa = u.act[0]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 408.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, cowObj(col, pt, 408.0 + az + slp * 5.60, 0.80 * (1.0 + 0.018 * (408.0 + az - 408.0)), av.x, 0.0, aa), pt, 408.0 + az, slp); }
-    { let aa = u.act[1]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 402.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, cowObj(col, pt, 402.0 + az + slp * 4.90, 0.70 * (1.0 + 0.018 * (402.0 + az - 408.0)), av.x, 1.0, aa), pt, 402.0 + az, slp); }
-    { let aa = u.act[2]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 395.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 395.0 + az + slp * 2.08, 0.65 * (1.0 + 0.018 * (395.0 + az - 408.0)), av.x, aa), pt, 395.0 + az, slp); }
-    { let aa = u.act[3]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 397.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 397.0 + az + slp * 1.92, 0.60 * (1.0 + 0.018 * (397.0 + az - 408.0)), av.x, aa), pt, 397.0 + az, slp); }
-    { let aa = u.act[4]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 413.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 413.0 + az + slp * 2.40, 0.75 * (1.0 + 0.018 * (413.0 + az - 408.0)), av.x, aa), pt, 413.0 + az, slp); }
+    { let aa = u.act[0]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 408.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, cowObj(col, pt, 408.0 + az + lk * 5.60, 0.80 * (1.0 + 0.018 * (408.0 + az - 408.0)), av.x, 0.0, ab), pt, 408.0 + az, lk); }
+    { let aa = u.act[1]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 402.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, cowObj(col, pt, 402.0 + az + lk * 4.90, 0.70 * (1.0 + 0.018 * (402.0 + az - 408.0)), av.x, 1.0, ab), pt, 402.0 + az, lk); }
+    { let aa = u.act[2]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 395.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 395.0 + az + lk * 2.08, 0.65 * (1.0 + 0.018 * (395.0 + az - 408.0)), av.x, ab), pt, 395.0 + az, lk); }
+    { let aa = u.act[3]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 397.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 397.0 + az + lk * 1.92, 0.60 * (1.0 + 0.018 * (397.0 + az - 408.0)), av.x, ab), pt, 397.0 + az, lk); }
+    { let aa = u.act[4]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 413.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 413.0 + az + lk * 2.40, 0.75 * (1.0 + 0.018 * (413.0 + az - 408.0)), av.x, ab), pt, 413.0 + az, lk); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    { let wz = wanZ(aclk, 15.0, 0.05, 392.0); let wx = wanX(aclk, 15.0, 0.05); let wv = wanV(aclk, 15.0, 0.05); let pt = tiltP(p, vec2f(wx, 392.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 392.0 + wz + slp * 8.78, 0.66 * (1.0 + 0.018 * (392.0 + wz - 408.0)), wv.x, wx, aclk * 4.0, vec4f(15.0, 6.5, 14.0, 12.0), vec4f(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), pt, 392.0 + wz, slp); }
-    { let wz = wanZ(aclk, 11.0, 0.30, 396.0); let wx = wanX(aclk, 11.0, 0.30); let wv = wanV(aclk, 11.0, 0.30); let pt = tiltP(p, vec2f(wx, 396.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 396.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.018 * (396.0 + wz - 408.0)), wv.x, wx, aclk * 4.5, vec4f(11.0, 4.8, 13.0, 10.0), vec4f(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), pt, 396.0 + wz, slp); }
-    { let wz = wanZ(aclk, 9.0, 0.62, 400.0); let wx = wanX(aclk, 9.0, 0.62); let wv = wanV(aclk, 9.0, 0.62); let pt = tiltP(p, vec2f(wx, 400.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 400.0 + wz + slp * 4.22, 0.74 * (1.0 + 0.018 * (400.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, vec4f(8.5, 4.2, 6.0, 3.0), vec4f(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), pt, 400.0 + wz, slp); }
-    { let wz = wanZ(aclk, 12.0, 0.78, 403.0); let wx = wanX(aclk, 12.0, 0.78); let wv = wanV(aclk, 12.0, 0.78); let pt = tiltP(p, vec2f(wx, 403.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 403.0 + wz + slp * 6.08, 0.64 * (1.0 + 0.018 * (403.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, vec4f(12.0, 5.4, 10.0, 7.0), vec4f(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), pt, 403.0 + wz, slp); }
-    { let wz = wanZ(aclk, 8.0, 0.48, 411.0); let wx = wanX(aclk, 8.0, 0.48); let wv = wanV(aclk, 8.0, 0.48); let pt = tiltP(p, vec2f(wx, 411.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 411.0 + wz + slp * 2.46, 0.74 * (1.0 + 0.018 * (411.0 + wz - 408.0)), wv.x, wx, aclk * 6.0, vec4f(9.5, 5.6, 3.5, 1.5), vec4f(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), pt, 411.0 + wz, slp); }
-    { let wz = wanZ(aclk, 10.0, 0.90, 414.0); let wx = wanX(aclk, 10.0, 0.90); let wv = wanV(aclk, 10.0, 0.90); let pt = tiltP(p, vec2f(wx, 414.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 414.0 + wz + slp * 8.25, 0.62 * (1.0 + 0.018 * (414.0 + wz - 408.0)), wv.x, wx, aclk * 4.0, vec4f(10.0, 6.2, 14.0, 15.0), vec4f(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), pt, 414.0 + wz, slp); }
-    { let wz = wanZ(aclk, 14.0, 0.12, 418.0); let wx = wanX(aclk, 14.0, 0.12); let wv = wanV(aclk, 14.0, 0.12); let pt = tiltP(p, vec2f(wx, 418.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 418.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.018 * (418.0 + wz - 408.0)), wv.x, wx, aclk * 4.2, vec4f(13.5, 6.0, 13.0, 10.0), vec4f(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), pt, 418.0 + wz, slp); }
-    { let wz = wanZ(aclk, 22.0, 0.55, 421.0); let wx = wanX(aclk, 22.0, 0.55); let wv = wanV(aclk, 22.0, 0.55); let pt = tiltP(p, vec2f(wx, 421.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 421.0 + wz + slp * 4.33, 0.76 * (1.0 + 0.018 * (421.0 + wz - 408.0)), wv.x, wx, aclk * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), pt, 421.0 + wz, slp); }
-    { let wz = wanZ(aclk, 13.0, 0.40, 424.0); let wx = wanX(aclk, 13.0, 0.40); let wv = wanV(aclk, 13.0, 0.40); let pt = tiltP(p, vec2f(wx, 424.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 424.0 + wz + slp * 2.83, 0.85 * (1.0 + 0.018 * (424.0 + wz - 408.0)), wv.x, wx, aclk * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), pt, 424.0 + wz, slp); }
-    { let wz = wanZ(aclk, 6.0, 0.85, 426.0); let wx = wanX(aclk, 6.0, 0.85); let wv = wanV(aclk, 6.0, 0.85); let pt = tiltP(p, vec2f(wx, 426.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, henObj(col, pt, 426.0 + wz + slp * 3.6, 0.90 * (1.0 + 0.018 * (426.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, aclk, vec3f(0.95, 0.93, 0.88)), pt, 426.0 + wz, slp); }
+    { let wc = wanC(aclk, 0.05); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 15.0, 0.05, 392.0); let wx = wanX(wc.x, 15.0, 0.05); let wv = wanV(wc.x, 15.0, 0.05); let pt = tiltP(p, vec2f(wx, 392.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 392.0 + wz + lk * 8.78, 0.66 * (1.0 + 0.018 * (392.0 + wz - 408.0)), wv.x, wx, wc.x * 4.0, vec4f(15.0, 6.5, 14.0, 12.0), vec4f(3.4, 9.0, 1.0, 1.0 * (1.0 - lk)), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), pt, 392.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.30); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 11.0, 0.30, 396.0); let wx = wanX(wc.x, 11.0, 0.30); let wv = wanV(wc.x, 11.0, 0.30); let pt = tiltP(p, vec2f(wx, 396.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 396.0 + wz + lk * 7.90, 0.64 * (1.0 + 0.018 * (396.0 + wz - 408.0)), wv.x, wx, wc.x * 4.5, vec4f(11.0, 4.8, 13.0, 10.0), vec4f(2.6, 3.0, 2.0, 1.0 * (1.0 - lk)), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), pt, 396.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.62); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 9.0, 0.62, 400.0); let wx = wanX(wc.x, 9.0, 0.62); let wv = wanV(wc.x, 9.0, 0.62); let pt = tiltP(p, vec2f(wx, 400.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 400.0 + wz + lk * 4.22, 0.74 * (1.0 + 0.018 * (400.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, vec4f(8.5, 4.2, 6.0, 3.0), vec4f(2.4, 3.0, 3.0, 1.1 * (1.0 - lk)), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), pt, 400.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.78); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 12.0, 0.78, 403.0); let wx = wanX(wc.x, 12.0, 0.78); let wv = wanV(wc.x, 12.0, 0.78); let pt = tiltP(p, vec2f(wx, 403.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 403.0 + wz + lk * 6.08, 0.64 * (1.0 + 0.018 * (403.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, vec4f(12.0, 5.4, 10.0, 7.0), vec4f(3.2, 7.0, 5.0, 1.0 * (1.0 - lk)), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), pt, 403.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.48); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 8.0, 0.48, 411.0); let wx = wanX(wc.x, 8.0, 0.48); let wv = wanV(wc.x, 8.0, 0.48); let pt = tiltP(p, vec2f(wx, 411.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 411.0 + wz + lk * 2.46, 0.74 * (1.0 + 0.018 * (411.0 + wz - 408.0)), wv.x, wx, wc.x * 6.0, vec4f(9.5, 5.6, 3.5, 1.5), vec4f(3.3, 3.0, 4.0, 1.3 * (1.0 - lk)), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), pt, 411.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.90); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 10.0, 0.90, 414.0); let wx = wanX(wc.x, 10.0, 0.90); let wv = wanV(wc.x, 10.0, 0.90); let pt = tiltP(p, vec2f(wx, 414.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 414.0 + wz + lk * 8.25, 0.62 * (1.0 + 0.018 * (414.0 + wz - 408.0)), wv.x, wx, wc.x * 4.0, vec4f(10.0, 6.2, 14.0, 15.0), vec4f(2.4, 3.0, 6.0, 0.9 * (1.0 - lk)), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), pt, 414.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.12); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 14.0, 0.12, 418.0); let wx = wanX(wc.x, 14.0, 0.12); let wv = wanV(wc.x, 14.0, 0.12); let pt = tiltP(p, vec2f(wx, 418.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 418.0 + wz + lk * 7.90, 0.64 * (1.0 + 0.018 * (418.0 + wz - 408.0)), wv.x, wx, wc.x * 4.2, vec4f(13.5, 6.0, 13.0, 10.0), vec4f(3.2, 8.0, 7.0, 1.0 * (1.0 - lk)), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), pt, 418.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.55); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 22.0, 0.55, 421.0); let wx = wanX(wc.x, 22.0, 0.55); let wv = wanV(wc.x, 22.0, 0.55); let pt = tiltP(p, vec2f(wx, 421.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 421.0 + wz + lk * 4.33, 0.76 * (1.0 + 0.018 * (421.0 + wz - 408.0)), wv.x, wx, wc.x * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - lk)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), pt, 421.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.40); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 13.0, 0.40, 424.0); let wx = wanX(wc.x, 13.0, 0.40); let wv = wanV(wc.x, 13.0, 0.40); let pt = tiltP(p, vec2f(wx, 424.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 424.0 + wz + lk * 2.83, 0.85 * (1.0 + 0.018 * (424.0 + wz - 408.0)), wv.x, wx, wc.x * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - lk)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), pt, 424.0 + wz, lk); }
+    { let wc = wanC(aclk, 0.85); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 6.0, 0.85, 426.0); let wx = wanX(wc.x, 6.0, 0.85); let wv = wanV(wc.x, 6.0, 0.85); let pt = tiltP(p, vec2f(wx, 426.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, henObj(col, pt, 426.0 + wz + lk * 3.6, 0.90 * (1.0 + 0.018 * (426.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, wc.x, vec3f(0.95, 0.93, 0.88)), pt, 426.0 + wz, lk); }
     col = campfire(col, p, t, u.night);   // night only: bonfire, dancers, ring of torches on the back meadow
     col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0, t + 2.6);
 
@@ -2572,7 +2586,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
     col = padSmoke(col, p, ${PAD_X}.0, ${PAD_Y}.0 + 8.0, u.act[17].z, t);
     col = lawnScene(col, p, aux.y, aux.z, u.act[27].x);
-    { let aa = u.act[10]; let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 530.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, dogObj(col, pt, 530.0 + az + slp * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, aa, t), pt, 530.0 + az, slp); }
+    { let aa = u.act[10]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 530.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, dogObj(col, pt, 530.0 + az + lk * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, ab, t), pt, 530.0 + az, lk); }
 
     // ---- birds: a flapping V-formation up high + a few far-away ones (they roost at night) ----
     let cBird: vec3f = col;
@@ -2801,14 +2815,25 @@ float wanX(float t, float v, float ph) {
   float a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
 }
+vec2 wanC(float t, float ph) {
+  float tt = t + ph * 55.0;
+  float k = floor(tt / 55.0);
+  float r = tt - k * 55.0;
+  float m = 42.0;
+  if (r < 2.0) { m = r * r / 4.0; }
+  else if (r < 41.0) { m = r - 1.0; }
+  else if (r < 45.0) { float u = (r - 41.0) / 4.0; m = 40.0 + 4.0 * (u - u * u / 2.0); }
+  float lk = smoothstep(45.0, 47.5, r) * (1.0 - smoothstep(52.5, 55.0, r));
+  return vec2(k * 42.0 + m - ph * 55.0, lk);
+}
 float wanZ(float t, float v, float ph, float g) {
   return 408.0 - g + 20.0 * sin(t * v / 230.0 + ph * 11.0);
 }
 vec3 turnV(float ch, float sz) {
   float ac = abs(ch);
   float fc = step(0.0, ch) * 2.0 - 1.0;
-  float tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.45, 0.45) * smoothstep(0.1, 0.4, ac);
-  return vec3(fc, tl, 0.25 + 0.75 * ac);
+  float tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.32, 0.32) * smoothstep(0.1, 0.4, ac);
+  return vec3(fc, tl, 0.2 + 0.8 * sqrt(ac));
 }
 vec3 wanV(float t, float v, float ph) {
   float a = t * v / 360.0 + ph * 6.2832;
@@ -5025,22 +5050,22 @@ void main() {
     }
     col = treeRow(col, p, 378.0, 64.0, 0.55, (t * 3.0), 1.0, 0.75, 0.30, t);
     col = treeRow(col, p, 392.0, 96.0, 0.72, t * 4.0, 3.0, 0.50, 0.15, t + 1.3);
-    { vec4 aa = uU[2]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 408.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, cowObj(col, pt, 408.0 + az + slp * 5.60, 0.80 * (1.0 + 0.018 * (408.0 + az - 408.0)), av.x, 0.0, aa), pt, 408.0 + az, slp); }
-    { vec4 aa = uU[3]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 402.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, cowObj(col, pt, 402.0 + az + slp * 4.90, 0.70 * (1.0 + 0.018 * (402.0 + az - 408.0)), av.x, 1.0, aa), pt, 402.0 + az, slp); }
-    { vec4 aa = uU[4]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 395.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 395.0 + az + slp * 2.08, 0.65 * (1.0 + 0.018 * (395.0 + az - 408.0)), av.x, aa), pt, 395.0 + az, slp); }
-    { vec4 aa = uU[5]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 397.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 397.0 + az + slp * 1.92, 0.60 * (1.0 + 0.018 * (397.0 + az - 408.0)), av.x, aa), pt, 397.0 + az, slp); }
-    { vec4 aa = uU[6]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 413.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, sheepObj(col, pt, 413.0 + az + slp * 2.40, 0.75 * (1.0 + 0.018 * (413.0 + az - 408.0)), av.x, aa), pt, 413.0 + az, slp); }
+    { vec4 aa = uU[2]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 408.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, cowObj(col, pt, 408.0 + az + lk * 5.60, 0.80 * (1.0 + 0.018 * (408.0 + az - 408.0)), av.x, 0.0, ab), pt, 408.0 + az, lk); }
+    { vec4 aa = uU[3]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 402.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, cowObj(col, pt, 402.0 + az + lk * 4.90, 0.70 * (1.0 + 0.018 * (402.0 + az - 408.0)), av.x, 1.0, ab), pt, 402.0 + az, lk); }
+    { vec4 aa = uU[4]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 395.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 395.0 + az + lk * 2.08, 0.65 * (1.0 + 0.018 * (395.0 + az - 408.0)), av.x, ab), pt, 395.0 + az, lk); }
+    { vec4 aa = uU[5]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 397.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 397.0 + az + lk * 1.92, 0.60 * (1.0 + 0.018 * (397.0 + az - 408.0)), av.x, ab), pt, 397.0 + az, lk); }
+    { vec4 aa = uU[6]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 413.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, sheepObj(col, pt, 413.0 + az + lk * 2.40, 0.75 * (1.0 + 0.018 * (413.0 + az - 408.0)), av.x, ab), pt, 413.0 + az, lk); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    { float wz = wanZ(aclk, 15.0, 0.05, 392.0); float wx = wanX(aclk, 15.0, 0.05); vec3 wv = wanV(aclk, 15.0, 0.05); vec2 pt = tiltP(p, vec2(wx, 392.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 392.0 + wz + slp * 8.78, 0.66 * (1.0 + 0.018 * (392.0 + wz - 408.0)), wv.x, wx, aclk * 4.0, vec4(15.0, 6.5, 14.0, 12.0), vec4(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), pt, 392.0 + wz, slp); }
-    { float wz = wanZ(aclk, 11.0, 0.30, 396.0); float wx = wanX(aclk, 11.0, 0.30); vec3 wv = wanV(aclk, 11.0, 0.30); vec2 pt = tiltP(p, vec2(wx, 396.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 396.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.018 * (396.0 + wz - 408.0)), wv.x, wx, aclk * 4.5, vec4(11.0, 4.8, 13.0, 10.0), vec4(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), pt, 396.0 + wz, slp); }
-    { float wz = wanZ(aclk, 9.0, 0.62, 400.0); float wx = wanX(aclk, 9.0, 0.62); vec3 wv = wanV(aclk, 9.0, 0.62); vec2 pt = tiltP(p, vec2(wx, 400.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 400.0 + wz + slp * 4.22, 0.74 * (1.0 + 0.018 * (400.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, vec4(8.5, 4.2, 6.0, 3.0), vec4(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), pt, 400.0 + wz, slp); }
-    { float wz = wanZ(aclk, 12.0, 0.78, 403.0); float wx = wanX(aclk, 12.0, 0.78); vec3 wv = wanV(aclk, 12.0, 0.78); vec2 pt = tiltP(p, vec2(wx, 403.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 403.0 + wz + slp * 6.08, 0.64 * (1.0 + 0.018 * (403.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, vec4(12.0, 5.4, 10.0, 7.0), vec4(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), pt, 403.0 + wz, slp); }
-    { float wz = wanZ(aclk, 8.0, 0.48, 411.0); float wx = wanX(aclk, 8.0, 0.48); vec3 wv = wanV(aclk, 8.0, 0.48); vec2 pt = tiltP(p, vec2(wx, 411.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 411.0 + wz + slp * 2.46, 0.74 * (1.0 + 0.018 * (411.0 + wz - 408.0)), wv.x, wx, aclk * 6.0, vec4(9.5, 5.6, 3.5, 1.5), vec4(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), pt, 411.0 + wz, slp); }
-    { float wz = wanZ(aclk, 10.0, 0.90, 414.0); float wx = wanX(aclk, 10.0, 0.90); vec3 wv = wanV(aclk, 10.0, 0.90); vec2 pt = tiltP(p, vec2(wx, 414.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 414.0 + wz + slp * 8.25, 0.62 * (1.0 + 0.018 * (414.0 + wz - 408.0)), wv.x, wx, aclk * 4.0, vec4(10.0, 6.2, 14.0, 15.0), vec4(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), pt, 414.0 + wz, slp); }
-    { float wz = wanZ(aclk, 14.0, 0.12, 418.0); float wx = wanX(aclk, 14.0, 0.12); vec3 wv = wanV(aclk, 14.0, 0.12); vec2 pt = tiltP(p, vec2(wx, 418.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 418.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.018 * (418.0 + wz - 408.0)), wv.x, wx, aclk * 4.2, vec4(13.5, 6.0, 13.0, 10.0), vec4(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), pt, 418.0 + wz, slp); }
-    { float wz = wanZ(aclk, 22.0, 0.55, 421.0); float wx = wanX(aclk, 22.0, 0.55); vec3 wv = wanV(aclk, 22.0, 0.55); vec2 pt = tiltP(p, vec2(wx, 421.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 421.0 + wz + slp * 4.33, 0.76 * (1.0 + 0.018 * (421.0 + wz - 408.0)), wv.x, wx, aclk * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), pt, 421.0 + wz, slp); }
-    { float wz = wanZ(aclk, 13.0, 0.40, 424.0); float wx = wanX(aclk, 13.0, 0.40); vec3 wv = wanV(aclk, 13.0, 0.40); vec2 pt = tiltP(p, vec2(wx, 424.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, quadObj(col, pt, 424.0 + wz + slp * 2.83, 0.85 * (1.0 + 0.018 * (424.0 + wz - 408.0)), wv.x, wx, aclk * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), pt, 424.0 + wz, slp); }
-    { float wz = wanZ(aclk, 6.0, 0.85, 426.0); float wx = wanX(aclk, 6.0, 0.85); vec3 wv = wanV(aclk, 6.0, 0.85); vec2 pt = tiltP(p, vec2(wx, 426.0 + wz), wv.y * (1.0 - slp), mix(wv.z, 1.0, slp)); col = lie(col, henObj(col, pt, 426.0 + wz + slp * 3.6, 0.90 * (1.0 + 0.018 * (426.0 + wz - 408.0)), wv.x, wx, aclk * 5.0, aclk, vec3(0.95, 0.93, 0.88)), pt, 426.0 + wz, slp); }
+    { vec2 wc = wanC(aclk, 0.05); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 15.0, 0.05, 392.0); float wx = wanX(wc.x, 15.0, 0.05); vec3 wv = wanV(wc.x, 15.0, 0.05); vec2 pt = tiltP(p, vec2(wx, 392.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 392.0 + wz + lk * 8.78, 0.66 * (1.0 + 0.018 * (392.0 + wz - 408.0)), wv.x, wx, wc.x * 4.0, vec4(15.0, 6.5, 14.0, 12.0), vec4(3.4, 9.0, 1.0, 1.0 * (1.0 - lk)), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), pt, 392.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.30); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 11.0, 0.30, 396.0); float wx = wanX(wc.x, 11.0, 0.30); vec3 wv = wanV(wc.x, 11.0, 0.30); vec2 pt = tiltP(p, vec2(wx, 396.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 396.0 + wz + lk * 7.90, 0.64 * (1.0 + 0.018 * (396.0 + wz - 408.0)), wv.x, wx, wc.x * 4.5, vec4(11.0, 4.8, 13.0, 10.0), vec4(2.6, 3.0, 2.0, 1.0 * (1.0 - lk)), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), pt, 396.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.62); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 9.0, 0.62, 400.0); float wx = wanX(wc.x, 9.0, 0.62); vec3 wv = wanV(wc.x, 9.0, 0.62); vec2 pt = tiltP(p, vec2(wx, 400.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 400.0 + wz + lk * 4.22, 0.74 * (1.0 + 0.018 * (400.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, vec4(8.5, 4.2, 6.0, 3.0), vec4(2.4, 3.0, 3.0, 1.1 * (1.0 - lk)), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), pt, 400.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.78); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 12.0, 0.78, 403.0); float wx = wanX(wc.x, 12.0, 0.78); vec3 wv = wanV(wc.x, 12.0, 0.78); vec2 pt = tiltP(p, vec2(wx, 403.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 403.0 + wz + lk * 6.08, 0.64 * (1.0 + 0.018 * (403.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, vec4(12.0, 5.4, 10.0, 7.0), vec4(3.2, 7.0, 5.0, 1.0 * (1.0 - lk)), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), pt, 403.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.48); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 8.0, 0.48, 411.0); float wx = wanX(wc.x, 8.0, 0.48); vec3 wv = wanV(wc.x, 8.0, 0.48); vec2 pt = tiltP(p, vec2(wx, 411.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 411.0 + wz + lk * 2.46, 0.74 * (1.0 + 0.018 * (411.0 + wz - 408.0)), wv.x, wx, wc.x * 6.0, vec4(9.5, 5.6, 3.5, 1.5), vec4(3.3, 3.0, 4.0, 1.3 * (1.0 - lk)), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), pt, 411.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.90); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 10.0, 0.90, 414.0); float wx = wanX(wc.x, 10.0, 0.90); vec3 wv = wanV(wc.x, 10.0, 0.90); vec2 pt = tiltP(p, vec2(wx, 414.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 414.0 + wz + lk * 8.25, 0.62 * (1.0 + 0.018 * (414.0 + wz - 408.0)), wv.x, wx, wc.x * 4.0, vec4(10.0, 6.2, 14.0, 15.0), vec4(2.4, 3.0, 6.0, 0.9 * (1.0 - lk)), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), pt, 414.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.12); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 14.0, 0.12, 418.0); float wx = wanX(wc.x, 14.0, 0.12); vec3 wv = wanV(wc.x, 14.0, 0.12); vec2 pt = tiltP(p, vec2(wx, 418.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 418.0 + wz + lk * 7.90, 0.64 * (1.0 + 0.018 * (418.0 + wz - 408.0)), wv.x, wx, wc.x * 4.2, vec4(13.5, 6.0, 13.0, 10.0), vec4(3.2, 8.0, 7.0, 1.0 * (1.0 - lk)), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), pt, 418.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.55); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 22.0, 0.55, 421.0); float wx = wanX(wc.x, 22.0, 0.55); vec3 wv = wanV(wc.x, 22.0, 0.55); vec2 pt = tiltP(p, vec2(wx, 421.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 421.0 + wz + lk * 4.33, 0.76 * (1.0 + 0.018 * (421.0 + wz - 408.0)), wv.x, wx, wc.x * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - lk)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), pt, 421.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.40); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 13.0, 0.40, 424.0); float wx = wanX(wc.x, 13.0, 0.40); vec3 wv = wanV(wc.x, 13.0, 0.40); vec2 pt = tiltP(p, vec2(wx, 424.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, quadObj(col, pt, 424.0 + wz + lk * 2.83, 0.85 * (1.0 + 0.018 * (424.0 + wz - 408.0)), wv.x, wx, wc.x * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - lk)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), pt, 424.0 + wz, lk); }
+    { vec2 wc = wanC(aclk, 0.85); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 6.0, 0.85, 426.0); float wx = wanX(wc.x, 6.0, 0.85); vec3 wv = wanV(wc.x, 6.0, 0.85); vec2 pt = tiltP(p, vec2(wx, 426.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); col = lie(col, henObj(col, pt, 426.0 + wz + lk * 3.6, 0.90 * (1.0 + 0.018 * (426.0 + wz - 408.0)), wv.x, wx, wc.x * 5.0, wc.x, vec3(0.95, 0.93, 0.88)), pt, 426.0 + wz, lk); }
     col = campfire(col, p, t, uU[0].w);
     col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0, t + 2.6);
     if (((p.y > 431.0) && (p.y < 487.0))) {
@@ -5102,7 +5127,7 @@ void main() {
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
     col = padSmoke(col, p, ${PAD_X}.0, (${PAD_Y}.0 + 8.0), uU[19].z, t);
     col = lawnScene(col, p, aux.y, aux.z, uU[29].x);
-    { vec4 aa = uU[12]; float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 530.0 + az), av.y * (1.0 - slp), mix(av.z, 1.0, slp)); col = lie(col, dogObj(col, pt, 530.0 + az + slp * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, aa, t), pt, 530.0 + az, slp); }
+    { vec4 aa = uU[12]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 530.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, dogObj(col, pt, 530.0 + az + lk * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, ab, t), pt, 530.0 + az, lk); }
     vec3 cBird = col;
     for (int i = 0; (i < 5); i = (i + 1)) {
       float fi = float(i);
@@ -6107,10 +6132,10 @@ init().then(g => {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const laneX = (ph, dir) => dir > 0 ? ph * 960 - 80 : 880 - ph * 960;
   const pick = pr => { let r = Math.random(), acc = 0; for (const k in pr) { acc += pr[k]; if (r < acc) return k; } return 'walk'; };
-  const P_ANIMAL = { walk: 0.25, run: 0.40, dash: 0.22, stop: 0.13 };  // 動物跑步比較頻繁:跑步 + 衝刺 共 62%
+  const P_ANIMAL = { walk: 0.23, run: 0.36, dash: 0.20, stop: 0.11, rest: 0.10 };  // rest = 慢慢趴下休息,再慢慢站起來  // 動物跑步比較頻繁:跑步 + 衝刺 共 62%
   const P_PERSON = { walk: 0.60, run: 0.20, stop: 0.20 };
   const P_JOGGER = { walk: 0.30, run: 0.60, stop: 0.10 };
-  const DUR = { walk: [1.5, 3.5], run: [2, 4.5], stop: [1, 2.5] }, DUR_P = { walk: [3, 8], run: [2, 5], stop: [1.5, 4] };
+  const DUR = { walk: [1.5, 3.5], run: [2, 4.5], stop: [1, 2.5], rest: [8, 14] }, DUR_P = { walk: [3, 8], run: [2, 5], stop: [1.5, 4] };
   const mkA = (ph, dir, walk, rate, o) => Object.assign({ x: laneX(ph, dir), dir, walk, rate, mode: 'walk', tm: rnd(0.5, 3), spd: walk, rf: 1, amp: 1, run: 0, phase: Math.random() * 6.28, left: 0 }, o);
   const actors = [
     mkA(0.30, 1, 5, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] , zr: [-20, 20] }),         // 0 乳牛
@@ -6195,20 +6220,25 @@ init().then(g => {
         a.mode = pick(a.animal ? P_ANIMAL : a.pr);
         if (a.mode === 'dash') { a.left = rnd(a.dashD[0], a.dashD[1]); a.tm = 1; }
         else { const d = (a.animal ? DUR : DUR_P)[a.mode]; a.tm = rnd(d[0], d[1]); }
-        if (a.animal && Math.random() < 0.7) a.hdT = Math.random() * 6.2832;   // 動物換動作時常改變方向:任意角度(左右、往遠方、往近處、斜走),之後慢慢轉過去
+        if (a.animal && a.mode !== 'rest' && Math.random() < 0.7) a.hdT = rnd(-1.2, 1.2) + (Math.random() < 0.5 ? 0 : Math.PI);   // 目標方向離水平 ±69° 以內:正對 / 背對鏡頭只在轉身途中短暫出現   // 動物換動作時常改變方向:任意角度(左右、往遠方、往近處、斜走),之後慢慢轉過去
       }
       const runK = a.runK ?? (a.pr === P_JOGGER ? 2.5 : 2.4);
       let ts = a.walk, tr = 1, ta = 1, tRun = 0;
       if (a.mode === 'run') { ts = a.walk * runK; tr = a.animal ? 2.6 : 2.0; ta = 1.4; tRun = 1; }
-      else if (a.mode === 'stop') { ts = 0; tr = 0.25; ta = 0; }
+      else if (a.mode === 'stop' || a.mode === 'rest') { ts = 0; tr = 0.25; ta = 0; }
       else if (a.mode === 'dash') { ts = a.walk * a.runK * 2; tr = 4.2; ta = 1.7; }   // 快跑:約跑步的 2 倍速
       const k = Math.min(1, dt * 4);
       a.spd += (ts - a.spd) * k; a.rf += (tr - a.rf) * k; a.amp += (ta - a.amp) * Math.min(1, dt * 6); a.run += (tRun - a.run) * Math.min(1, dt * 3);
       a.phase += a.rate * a.rf * dt;
+      if (a.animal) {   // 休息:先停下,約 2.5 秒慢慢趴下;剩最後 2.5 秒時慢慢站起來
+        const lT = a.mode === 'rest' && a.tm > 2.6 && a.spd < 0.5 ? 1 : 0;
+        a.lie = Math.max(0, Math.min(1, (a.lie || 0) + Math.sign(lT - (a.lie || 0)) * dt / 2.5));
+        if (a.lie > 0 && a.mode !== 'rest') { a.spd = 0; a.tm = Math.max(a.tm, 0.1); }   // 還沒完全站起來前不走
+      }
       if (a.animal) {   // 動物:沿方向 hd 移動;z 為前後深度(往畫面上方 = 遠方),深度方向因透視縮短
         if (a.hd === undefined) { a.hd = a.hdT = a.dir > 0 ? 0 : Math.PI; a.z = 0; }
         let dh = (a.hdT - a.hd) % 6.2832; if (dh > Math.PI) dh -= 6.2832; else if (dh < -Math.PI) dh += 6.2832;   // 走最短的轉向
-        const tr = 1.1 * dt;   // 轉向速度約 63°/秒:掉頭(180°)約 3 秒,中間會經過面向鏡頭 / 背對鏡頭
+        const tr = (a.lie > 0 ? 0 : 1.1) * dt;   // 轉向速度約 63°/秒:掉頭(180°)約 3 秒,中間會經過面向鏡頭 / 背對鏡頭
         a.hd += Math.max(-tr, Math.min(tr, dh)); a.hd = ((a.hd % 6.2832) + 6.2832) % 6.2832;
         const ch = Math.cos(a.hd), sh = Math.sin(a.hd);
         a.x += ch * a.spd * dt; a.z -= sh * a.spd * 0.3 * dt;
@@ -6259,7 +6289,7 @@ init().then(g => {
       r.fl += ((r.jump ? 1 : 0) - r.fl) * Math.min(1, dt * 8);
       actU.set([r.x, r.lift, r.tilt, r.fl], (ri === 0 ? 15 : 19) * 4);
     }
-    actors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.animal ? 1000 * (Math.round((a.hd ?? (a.dir > 0 ? 0 : Math.PI)) * 100) + 1) + (a.z || 0) + 50 : a.run], i * 4); });
+    actors.forEach((a, i) => { actU.set([a.x, a.phase, a.animal && a.lie > 0.001 ? -a.lie : a.amp, a.animal ? 1000 * (Math.round((a.hd ?? (a.dir > 0 ? 0 : Math.PI)) * 100) + 1) + (a.z || 0) + 50 : a.run], i * 4); });
     xactors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.run], (20 + i) * 4); });
     cars.forEach((c, i) => { actU[(11 + i) * 4] = c.x; });
     stepRocket(dt);
