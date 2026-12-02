@@ -1253,6 +1253,8 @@ fn bikerObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, shirt: vec3f, pants
   let kn: vec2f = ikJ(hip, ft, 11.0, 1.0);
   c = mix(c, pants * (0.82 + 0.22 * clamp((q.x - kn.x + 1.5) / 3.0, 0.0, 1.0)), cov(min(sdSeg(q, hip, kn, 1.9), sdSeg(q, kn, ft, 1.55)) * s));
   c = mix(c, vec3f(0.12, 0.11, 0.11), cov(sdSeg(q, ft + vec2f(-0.6, -0.7), ft + vec2f(2.0, -0.6), 0.9) * s));
+  c = mix(c, vec3f(0.95, 0.95, 0.88), cov((length(q - vec2f(11.5, -18.5)) - 1.2) * s));   // front lamp
+  c = mix(c, vec3f(0.85, 0.08, 0.08), cov((length(q - vec2f(-9.5, -17.0)) - 1.0) * s));   // rear light
   return c;
 }
 // skateboarder: st = (x, push phase, push amount 0..1.5 (0 = standing / gliding), lean 0..1)
@@ -1505,6 +1507,13 @@ fn tailL(p: vec2f, bx: f32, by: f32, s: f32) -> vec3f {
   let d: f32 = length(p - vec2f(bx, by));
   return vec3f(1.0, 0.12, 0.08) * (exp(-d * 0.6 / s) * 0.8 + exp(-d * 0.15 / s) * 0.06);
 }
+// bicycle lamps at night: white lamp on the handlebar (short beam) + red rear light under the saddle
+fn bikeLights(p: vec2f, st: vec4f, gy: f32, s: f32, dir: f32) -> vec4f {
+  if (abs(p.x - st.x) > 70.0 || abs(p.y - gy) > 40.0) { return vec4f(0.0); }
+  let h: vec4f = headL(p, st.x + dir * 11.5 * s, gy - 18.5 * s, dir, s * 0.45);
+  let tl: vec3f = tailL(p, st.x - dir * 9.5 * s, gy - 17.0 * s, s * 0.8) * 2.0;
+  return vec4f(h.xyz + tl, h.w);
+}
 fn carLights(p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, van: f32, lift: f32) -> vec4f {
   if (abs(p.x - cx) > 140.0 || abs(p.y - gy) > 60.0) { return vec4f(0.0); }
   let h: vec4f = headL(p, cx + dir * (29.0 + 8.0 * van) * s, gy - 9.0 * s - lift, dir, s);
@@ -1539,6 +1548,11 @@ fn nightLights(p: vec2f, t: f32) -> vec4f {
   l = carLights(p, u.act[14].x, 478.0, 1.0, 1.0, 0.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, u.act[15].x, 478.0, 1.0, 1.0, 1.5, u.act[15].y);
+  e = e + l.xyz; w = max(w, l.w);
+  // bicycles on the sidewalk
+  l = bikeLights(p, u.act[24], 506.0, 0.80, 1.0);
+  e = e + l.xyz; w = max(w, l.w);
+  l = bikeLights(p, u.act[25], 505.0, 0.78, -1.0);
   e = e + l.xyz; w = max(w, l.w);
   // launch pad: tower lamps + floodlights on the rocket
   let px: f32 = ${PAD_X}.0;
@@ -2336,8 +2350,23 @@ fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f, rl: f32) -> vec3f {
   }
   return mix(col, c, b.y);
 }
-// tower, deck and pedestal (drawn behind the rocket)
-fn padBack(col: vec3f, p: vec2f, px: f32, py: f32) -> vec3f {
+// one catch arm from the tower: a beam that slides across the booster with a jaw plate on each side of it
+// (arm 0 = pulled back, 1 = clamped); ay = height, th = beam half-thickness, k = shade (back arm darker)
+fn catchArm(col: vec3f, q: vec2f, arm: f32, ay: f32, th: f32, k: f32) -> vec3f {
+  var c: vec3f = col;
+  let x0: f32 = -47.0;
+  let xe: f32 = mix(-26.0, 19.5, arm);
+  let ac: vec3f = vec3f(0.88, 0.52, 0.16) * k * (0.80 + 0.30 * smoothstep(-th, th, ay - q.y));
+  c = mix(c, ac, cov(sdBox(q, vec2f((x0 + xe) * 0.5, ay), vec2f((xe - x0) * 0.5, th))));
+  c = mix(c, ac * 0.6, cov(sdBox(q, vec2f((x0 + xe) * 0.5, ay + th * 0.55), vec2f((xe - x0) * 0.5, 0.35))));
+  // outer jaw at the tip (wraps the far side of the booster) and inner jaw on the near side
+  c = mix(c, vec3f(0.13, 0.13, 0.15) * (0.6 + 0.4 * k), cov(sdRBox(q, vec2f(xe, ay), vec2f(1.6, th + 2.6), 0.6)));
+  let xi: f32 = mix(-31.0, -18.6, arm);
+  c = mix(c, vec3f(0.13, 0.13, 0.15) * (0.6 + 0.4 * k), cov(sdRBox(q, vec2f(xi, ay), vec2f(1.4, th + 2.2), 0.6)));
+  return c;
+}
+// tower, deck, pedestal and the back catch arm (drawn behind the rocket)
+fn padBack(col: vec3f, p: vec2f, px: f32, py: f32, arm: f32) -> vec3f {
   if (p.x > px + 48.0 || p.x < px - 80.0 || p.y < py - 208.0 || p.y > py + 16.0) { return col; }
   var c = col;
   let q = vec2f(p.x - px, p.y - py);
@@ -2363,22 +2392,15 @@ fn padBack(col: vec3f, p: vec2f, px: f32, py: f32) -> vec3f {
   c = mix(c, vec3f(0.38, 0.38, 0.38), cov(sdBox(q, vec2f(0.0, 10.0), vec2f(24.0, 3.2))));
   c = mix(c, vec3f(0.64, 0.64, 0.61) * (0.82 + 0.25 * smoothstep(7.0, 0.0, q.y)), cov(sdBox(q, vec2f(0.0, 3.5), vec2f(32.0, 3.5))));
   c = mix(c, vec3f(0.12, 0.12, 0.13), cov(sdBox(q, vec2f(0.0, 4.2), vec2f(9.0, 1.4))));
+  c = catchArm(c, q, arm, -93.0, 1.7, 0.72);   // back arm: passes behind the booster
   return c;
 }
-// the two catch arms ("chopsticks") reaching from the tower to the rocket; arm 0 = swung away, 1 = closed on the booster
+// front catch arm + carriage (the back arm is in padBack): the two arms clamp the booster from front and back; arm 0 = pulled back, 1 = closed
 fn padFront(col: vec3f, p: vec2f, px: f32, py: f32, arm: f32) -> vec3f {
-  if (p.x > px + 4.0 || p.x < px - 62.0 || p.y < py - 106.0 || p.y > py - 74.0) { return col; }
-  var c = col;
+  if (p.x > px + 26.0 || p.x < px - 62.0 || p.y < py - 106.0 || p.y > py - 74.0) { return col; }
   let q = vec2f(p.x - px, p.y - py);
-  let x0 = -47.0;
-  let x1 = mix(-37.0, -16.5, arm);
-  for (var i = 0; i < 2; i = i + 1) {
-    let ay = select(-96.0, -84.0, i == 1);
-    let ac = vec3f(0.88, 0.52, 0.16) * (0.80 + 0.30 * smoothstep(-2.0, 2.0, ay - q.y));
-    c = mix(c, ac, cov(sdBox(q, vec2f((x0 + x1) * 0.5, ay), vec2f((x1 - x0) * 0.5, 2.0))));
-    c = mix(c, vec3f(0.13, 0.13, 0.15), cov(sdBox(q, vec2f(x1 - 1.0, ay), vec2f(2.0, 4.0))));
-  }
-  c = mix(c, vec3f(0.35, 0.36, 0.38), cov(sdBox(q, vec2f(x0, -90.0), vec2f(2.0, 9.0))));
+  var c = catchArm(col, q, arm, -88.0, 2.3, 1.0);   // front arm: crosses in front of the booster
+  c = mix(c, vec3f(0.35, 0.36, 0.38), cov(sdBox(q, vec2f(-47.0, -90.0), vec2f(2.0, 7.0))));   // carriage on the tower
   return c;
 }
 // billowing exhaust cloud on the ground around the pad (k = 0..1)
@@ -2907,7 +2929,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       col = mix(gc, vec3f(0.92, 0.95, 0.98) * (0.88 + 0.12 * gA), snowA * 0.75);
     }
     // ---- launch pad + Falcon Heavy (left side), arms in front of the rocket, ground smoke over its base ----
-    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
+    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
     col = rocketObj(col, p, u.act[16], u.act[17], u.act[18].y);
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
     col = padSmoke(col, p, ${PAD_X}.0, ${PAD_Y}.0 + 8.0, u.act[17].z, t);
@@ -4024,6 +4046,8 @@ vec3 bikerObj(vec3 col, vec2 p, float gy, float s, float dir, vec3 shirt, vec3 p
   vec2 kn = ikJ(hip, ft, 11.0, 1.0);
   c = mix(c, pants * (0.82 + 0.22 * clamp((q.x - kn.x + 1.5) / 3.0, 0.0, 1.0)), cov(min(sdSeg(q, hip, kn, 1.9), sdSeg(q, kn, ft, 1.55)) * s));
   c = mix(c, vec3(0.12, 0.11, 0.11), cov(sdSeg(q, ft + vec2(-0.6, -0.7), ft + vec2(2.0, -0.6), 0.9) * s));
+  c = mix(c, vec3(0.95, 0.95, 0.88), cov((length(q - vec2(11.5, -18.5)) - 1.2) * s));
+  c = mix(c, vec3(0.85, 0.08, 0.08), cov((length(q - vec2(-9.5, -17.0)) - 1.0) * s));
   return c;
 }
 // skateboarder: st = (x, push phase, push amount 0..1.5 (0 = standing / gliding), lean 0..1)
@@ -4271,6 +4295,12 @@ vec3 tailL(vec2 p, float bx, float by, float s) {
   float d = length(p - vec2(bx, by));
   return vec3(1.0, 0.12, 0.08) * (exp(-d * 0.6 / s) * 0.8 + exp(-d * 0.15 / s) * 0.06);
 }
+vec4 bikeLights(vec2 p, vec4 st, float gy, float s, float dir) {
+  if (abs(p.x - st.x) > 70.0 || abs(p.y - gy) > 40.0) { return vec4(0.0); }
+  vec4 h = headL(p, st.x + dir * 11.5 * s, gy - 18.5 * s, dir, s * 0.45);
+  vec3 tl = tailL(p, st.x - dir * 9.5 * s, gy - 17.0 * s, s * 0.8) * 2.0;
+  return vec4(h.xyz + tl, h.w);
+}
 vec4 carLights(vec2 p, float cx, float gy, float s, float dir, float van, float lift) {
   if (abs(p.x - cx) > 140.0 || abs(p.y - gy) > 60.0) { return vec4(0.0); }
   vec4 h = headL(p, cx + dir * (29.0 + 8.0 * van) * s, gy - 9.0 * s - lift, dir, s);
@@ -4305,6 +4335,10 @@ vec4 nightLights(vec2 p, float t) {
   l = carLights(p, uU[16].x, 478.0, 1.0, 1.0, 0.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, uU[17].x, 478.0, 1.0, 1.0, 1.5, uU[17].y);
+  e = e + l.xyz; w = max(w, l.w);
+  l = bikeLights(p, uU[26], 506.0, 0.80, 1.0);
+  e = e + l.xyz; w = max(w, l.w);
+  l = bikeLights(p, uU[27], 505.0, 0.78, -1.0);
   e = e + l.xyz; w = max(w, l.w);
   // launch pad: tower lamps + floodlights on the rocket
   float px = ${PAD_X}.0;
@@ -5104,7 +5138,19 @@ vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b, float rl) {
   }
   return mix(col, c, b.y);
 }
-vec3 padBack(vec3 col, vec2 p, float px, float py) {
+vec3 catchArm(vec3 col, vec2 q, float arm, float ay, float th, float k) {
+  vec3 c = col;
+  float x0 = -47.0;
+  float xe = mix(-26.0, 19.5, arm);
+  vec3 ac = vec3(0.88, 0.52, 0.16) * k * (0.80 + 0.30 * sstep(-th, th, ay - q.y));
+  c = mix(c, ac, cov(sdBox(q, vec2((x0 + xe) * 0.5, ay), vec2((xe - x0) * 0.5, th))));
+  c = mix(c, ac * 0.6, cov(sdBox(q, vec2((x0 + xe) * 0.5, ay + th * 0.55), vec2((xe - x0) * 0.5, 0.35))));
+  c = mix(c, vec3(0.13, 0.13, 0.15) * (0.6 + 0.4 * k), cov(sdRBox(q, vec2(xe, ay), vec2(1.6, th + 2.6), 0.6)));
+  float xi = mix(-31.0, -18.6, arm);
+  c = mix(c, vec3(0.13, 0.13, 0.15) * (0.6 + 0.4 * k), cov(sdRBox(q, vec2(xi, ay), vec2(1.4, th + 2.2), 0.6)));
+  return c;
+}
+vec3 padBack(vec3 col, vec2 p, float px, float py, float arm) {
   if (((((p.x > (px + 48.0)) || (p.x < (px - 80.0))) || (p.y < (py - 208.0))) || (p.y > (py + 16.0)))) {
     return col;
   }
@@ -5130,23 +5176,14 @@ vec3 padBack(vec3 col, vec2 p, float px, float py) {
   c = mix(c, vec3(0.38, 0.38, 0.38), cov(sdBox(q, vec2(0.0, 10.0), vec2(24.0, 3.2))));
   c = mix(c, (vec3(0.64, 0.64, 0.61) * ((0.82 + (0.25 * sstep(7.0, 0.0, q.y))))), cov(sdBox(q, vec2(0.0, 3.5), vec2(32.0, 3.5))));
   c = mix(c, vec3(0.12, 0.12, 0.13), cov(sdBox(q, vec2(0.0, 4.2), vec2(9.0, 1.4))));
+  c = catchArm(c, q, arm, -93.0, 1.7, 0.72);
   return c;
 }
 vec3 padFront(vec3 col, vec2 p, float px, float py, float arm) {
-  if (((((p.x > (px + 4.0)) || (p.x < (px - 62.0))) || (p.y < (py - 106.0))) || (p.y > (py - 74.0)))) {
-    return col;
-  }
-  vec3 c = col;
-  vec2 q = vec2((p.x - px), (p.y - py));
-  float x0 = (-47.0);
-  float x1 = mix((-37.0), (-16.5), arm);
-  for (int i = 0; (i < 2); i = (i + 1)) {
-    float ay = ((i == 1) ? (-84.0) : (-96.0));
-    vec3 ac = (vec3(0.88, 0.52, 0.16) * ((0.80 + (0.30 * sstep((-2.0), 2.0, (ay - q.y))))));
-    c = mix(c, ac, cov(sdBox(q, vec2((((x0 + x1)) * 0.5), ay), vec2((((x1 - x0)) * 0.5), 2.0))));
-    c = mix(c, vec3(0.13, 0.13, 0.15), cov(sdBox(q, vec2((x1 - 1.0), ay), vec2(2.0, 4.0))));
-  }
-  c = mix(c, vec3(0.35, 0.36, 0.38), cov(sdBox(q, vec2(x0, (-90.0)), vec2(2.0, 9.0))));
+  if (p.x > px + 26.0 || p.x < px - 62.0 || p.y < py - 106.0 || p.y > py - 74.0) { return col; }
+  vec2 q = vec2(p.x - px, p.y - py);
+  vec3 c = catchArm(col, q, arm, -88.0, 2.3, 1.0);
+  c = mix(c, vec3(0.35, 0.36, 0.38), cov(sdBox(q, vec2(-47.0, -90.0), vec2(2.0, 7.0))));
   return c;
 }
 vec3 padSmoke(vec3 col, vec2 p, float px, float gy, float k, float tm) {
@@ -5713,7 +5750,7 @@ void main() {
       }
       col = mix(gc, (vec3(0.92, 0.95, 0.98) * ((0.88 + (0.12 * gA)))), (snowA * 0.75));
     }
-    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
+    col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
     col = rocketObj(col, p, uU[18], uU[19], uU[20].y);
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
     col = padSmoke(col, p, ${PAD_X}.0, (${PAD_Y}.0 + 8.0), uU[19].z, t);
@@ -5880,7 +5917,7 @@ function adImage() {
   if (!adImgP) adImgP = (async () => { const im = new Image(); im.src = 'data:image/jpeg;base64,' + AD_B64; await im.decode(); return im; })();
   return adImgP;
 }
-const GPU_REF = 'KlyvOGayWXy2e5O8jJ6/lKTBnKrDpLDGp7LHp7PIqLLFrLXFucHQwcjUyM7Yx87YxczXvsfVtb/Rt8HRvMXTucLRs73Pq7fOhp7GXIC9Vny7WH27Unm5SHG3RnC1THO2Uni3XYC5aoi7cY28dI+8fpa+co68R2+yPmu1PWu2O2q2N2e2OGe2UHi5b4y+hpzCnKvHprPJr7nMoqy+m6W2sLvOtb/QusPTvcbUv8jVvsfVvcbUvcbUvcXUsLzRnq/NuMPVsL3ScY/DZIbAR3K5LF+zJlqyKVyyRG+2ZIW8aom9Zoa7YoO6WXy3WHu2Xn+3wsjSu8TRs7/Rp7fPl6zNjaXKhJ7IcZDDc5HDt8HRzM/TrrK7l6jHepXDgJnDmqvIqLXNprTNn6/LprTNsr3RusTVtMDTztPa09bb0tbarLrPVn2/Tne9bI3DmKzNmq3Ng5zGfJbDhJ3Fh57FiqDEj6PFiZ/CjaHCztDUy8/Uyc3Uyc7Vy9DXzdLYzdLZzdLX0dPW2Nrb3N7f2dver73UZorFVX7BXYPBbo7Egp3Jk6nMm67OobLPpLTQuMLTvMXVusPTu8PRvMXTrLnPpLTQsr7RvcXUwMjVvMXTtb/QusPRwMbSva27tLnHp7TJmanFwsfPv8XQvMPPusLPucHPucHQu8LPxcrTzdHYzNHYzdLayM7XytDakajNcpPJhaDNmK3Rma7Rma7RobPSqbnUqrrUsr7UtMDUrrvRq7jQq7nQtsHTu8XVuMLTtsHSt8HSp7XNkKTGh53DiJ7CjaHDlafGh53CZIW6s7vKsbrKr7nLrrnMrbjNqrfOsLvNs7zMsbvNsbvNs73Os73Otb7PtsHTwMrZur/IvMDHxczXytLeydHeydHexs/dv8natMHWo7XSkKfOkqjNq7nRuMLUusTVusTUvcbVucPUqbfQm63MmazKkqfIhZ3FbY2/bIy/q7bJpbPKqLbNsr7RtMDSqLjRpLTOqLXNqbfOsr7SusTUuMLTu8XWusTWwMnZvsjZuMLTusXYucTYucXYv8rbxM3dw8zcu8faobXVd5jLdJXJnbDPtMDUrbvSmq3NnrDOsL3SucPUu8XUvsfVv8fVucPTrLrPucLPvMTRwcjTv8fTwMjUxMvXv8jWtsLVvsfWxczZx87aydDcytHdx8/cw8zbw83cxs/exs/eyNHfytPgwszduMTZsL/YpbjWlK3UfZ7QY4zKW4LAeZnLkanPiKPOeJjKiqPMrbrRvMbVv8fVvcbUwMjUyc/YusLOsbrJucLQvsXQwMfSv8fUxczXyM/axMzYwcrYw8vZxMzaxc3byNDdy9Pfy9PgyNHfxM3dwcvdw83eytPh0Njk0trl0dnlydPjt8fenLTZfqDSdZnPfJ7PiKXRmbHUrr7XuMTXuMPVucPUwsvXx87Zv8fVu8TSs7zMrbfIrLnOsr3NsrzOq7nPrbrOsbvNrbrQqbbPp7XOrLrRt8LWv8nawcvcv8rbws3dw83ewMvdwMvdxM7fxtDhy9Tj0Njly9TjssPdnrbalLDXk6/WnbXXqLvYr7/XtcLWusXWv8jXvsfWu8XUvcbVusPSr7rNqbXKrLfKn7HKprXJn7XRnLfanbbXprvWq73Wrb3Wr77WqrrUn7PSnbPUqrzXtsTauMbcscLbrb7atMPcvMnevMnev8veytTjy9Xlucrhnbfbg6bWgqXVm7TXr8Dao7jWkazRk6rOmq3Lnq7KoK/KprPLsLrMrrfGt8DNsbvIi5WmhI+hh5SplbPVlrjenbnborvam7fZk7LZja/ZhavZf6jag6nZja7akLDbjK/bjK3XlrHUlq3OnK3GlKC0n7HLn7ndmrfdlrXdkbLcj7DakrDYl7PYlLLYjq3WjKvTg6XRgZ7Fh5m1i5munqe1maKwo6y5nae0h5KjgYyffoqdgI6imLDLmLTUlK3LkrbejrTeirLeiLDei6vShq/ehq3akKrMlanEmaW3sbvJrrjHm6a4k5+yiJSplKO5ma7IlrHTkqvLlK3MiZ++jafIiKXJkafElqe+oK7AmKKylZ+vmKKykpyspK66oqy4oaq3sLfCsLjEqrK+r7fCqrK9tr7IsLjCscTYtcnft8viscbdrrfCtsLQu8TQrrfEv8fRvcXRwMjTv8fSnKSwsbvIo669nqm5nKa3pq++qLLBrLbCqrTBp7C9qbK/n6m2qbK/qrO/rLXAo6y5pq+7k5qmoqu4lp+tnqi1o66/oKu8oKy9oa2+o6y8mKi5hJiteI2hcYeZfZOaiZ2nbHN1i52qhZmslaW5prTGqrnLlKi+dpKuc4CGe42ai5yqkJ2tj5urkJ2tjZmpipankp+wk6Cwk6Cwkp+vk6Cwkp+vkZ+vjZusd4mbcHd+bX2IZXqPZnyPkJytkZ6vjJqreYeRYnR8WneKXXyXV3iTUm+AYHl/X3mAWHN+XHSDWXKFUmt9Vm6EXnyUY4OXYYGTWnWKWHB6ZoB+XnuDU299YnuJaICOc4eZcYGUcXd+cIecZ4GSZn+VZn+WZYCaX3uTVXSET2+BS2h5Umt+VW+EWnV7W3GEX3OGXXqTXX2YVXiHVnmLVXeHUnGDTWp+UnCIU3KIUHCBU3OHXHqCYH6CYoShaY2veI+hk5echY6Tl5WTk5WYkJCTgYSIMzc+LDNAKCwzKTFAJy8/JS8+JSoxLjZBKzM9LC0vVG6AV3eOTmx8T22BUnCITU1Ec3t2dXxzgIV8e4R5foZ7gIZ9fIR5god/foV8f4h9hoyDgYt/hY19jpGBi5B9hIx8iY6Ff4h8gol/fIJ4gomDf4N+gIeAcnd0Ojs2eW1HcWI7T1FLWFlQXltILi8sMj5IdFJhHiEnbHNsf4V8e4N5eYB2e4B4SVk4UXpHR3k1V39JWII9X4ZDXYBJU308Vn9HSn04Vok8aY5MW442Y5E4aZBGW4w1Vow2YI9GUo06U4o9W4lIT4Y8XIhIUow5TYA1Qj4xjnpIspFBtJZJrpRRrJBKdGEzkH5LU1RgKzI6RmtDVn1LUX9DUHc7X35JT4AuVHs/UIIuT38uYIk8S38vQXIsUoYwUoUwVYsyWI0zVoo0VIgxTX8vU4cwT4EuTX4uUYQvU4cxUIMyWI80Wo01U4YwVYoxSXQxICMnFyMyDhYhICw6JTNDIyo0FhohKzlJGSIsIScvSWwyT4EuUIMwTHwtTXwvRncpT3c9QnAnRXYoUXo4Q3MnR3cpSnouSnstS4AsXYFFVoA8S4AsQ3EoRngpSHwqR3kpR3kqRm0uNmsqSX0rSn4rSX0rRXcpRXUpQ2MwOlUrSlpERFQ6Rl06RmA4O1IzTF5EQWAvRGUxRnYrRXYoRngpSn4sRnEuUGlNV11aTVtjQ2FmX3dPYnxRYXpRYnxSY35SZH5TY3xSY3xSYntSYntSZH5TY3xTZH1TYHhRZX9UVWtRY3tTZoFVZ4RVZoFVZ4RVZ4NVZHZSanphXnRQXnRPXnVPX29OaHdfX3dQYXpQYnxRYXtQYHlQXXZOYHpQb0FTdVZmWUBQREpPNDY7Q0RAQUJANzo9SUpDOjw+QEFARUZCNjg9SElDPkBAOz0/S0xFNjk9R0hEREVDOTs/S0xFPD5AQUJBRkdDNjk9SElDPkBAOz0/SkpDNTc8REVBQUNANzk8SElCOTo8Pj8+QkM/MzU5REVAcCInXjpEVygtNC0wNjg9Njg9Njg9Njk+Nzk+Nzk+Nzk+Nzo/Nzo/Nzo+ODo/ODo/ODo/ODo/OTtAODs/ODo/ODs/ODo/ODs/ODo/ODo/Nzo/Nzo/Nzo/Nzk+Nzo+Nzk+Njg9Njg9Njg9NTg8NTg8NTc8NDc7NTc8ZWJffX18h4SAh4R/iIaAiYaBhoR/goB7ioiCioiDiYaBjImEjImEjImEjYqFjIqFjYuGiIaBiYeCjouGjoyHjYuGi4mDjYuFjIqFjIqFjIqEjIqFg4J9iYaBioiDioiDioeChoR/iIaBiIWAhoR/hoR/gX97gX96UWpBY3haaoJYboBecoRhb4ReZH1SZn9UZoBUZ4FVZ4NVZ4FVaYRWaIJWZ4BVaIFVZ4FVZX9UaoRXbIhYa4dYaYRXaINVa4ZXaoZXaoVXa4RWaYNWa4hYZoBUaINWaIRVZX1TZH1SZn9UZX5TY3tRZX9TZX9SY3xRPnMpR2k5QGgvTWFESmFBS2w8QnUuQHcrO20nP3QqQ3ssRX8uP3QqR38wQ3wtQHYrQHYqQHYrR38uQ3wtRoEuQHYrP3QqQHcrQXcrRH0tQHYqQ3ssQ3gtP3QqP3UqQHYrQncrP3QqQXcrPnIpPnIpQHYqPnEpPG4oN2glNmYkOmklOWsmOm0nOm0nOGUnOmwnPXAqO24nOWsmPXMpO28oPW4nO28oO28oOWsmOm0nPHAoOm0nPHAoPHEoPHEoPHEoO28oPnQpOWomOm4nOm4nO24nOmklOGklPHEoPnEoO2spO28oOmwnN2glNWQkN2glNmQjMl8iNmclNWAlNmQlMmAiMV8iMmAiM2EjNWYkNmckNGMjNGQjMmAiM2EiOGglN2omNmclMV8iNWUkN2klNWYkOGsmNWYkMmAiNGQjNGQjM2EjNGQjNWUkNGQjM2MjNGMjMV4hMV4hL1ogMmAiNGQkMV4hMmEiLlogLFcfLFYeLFcfK1UeK1UeLlwgK1UeMVwjLlogLVkfLFcfMF0hLlsgLlogMF4hM2ElL10hLVkfMVwjL1wgLlogL1wgLlsgLlsgLFYeLlogLlsgL1wgLVgfMWEiMF8hLFcfL1wgLlogMV0hLFYeLFgfLVkfLVgf';
+const GPU_REF = 'KlyvOGayWXy2e5O8jJ6/lKTBnKrDpLDGp7LHp7PIqLLFrLXFucHQwcjUyM7Yx87YxczXvsfVtb/Rt8HRvMXTucLRs73Pq7fOhp7GXIC9Vny7WH27Unm5SHG3RnC1THO2Uni3XYC5aoi7cY28dI+8fpa+co68R2+yPmu1PWu2O2q2N2e2OGe2UHi5b4y+hpzCnKvHprPJr7nMoqy+m6W2sLvOtb/QusPTvcbUv8jVvsfVvcbUvcbUvcXUsLzRnq/NuMPVsL3ScY/DZIbAR3K5LF+zJlqyKVyyRG+2ZIW8aom9Zoa7YoO6WXy3WHu2Xn+3wsjSu8TRs7/Rp7fPl6zNjaXKhJ7IcZDDc5HDt8HRzM/TrrK7l6jHepXDgJnDmqvIqLXNprTNn6/LprTNsr3RusTVtMDTztPa09bb0tbarLrPVn2/Tne9bI3DmKzNmq3Ng5zGfJbDhJ3Fh57FiqDEj6PFiZ/CjaHCztDUy8/Uyc3Uyc7Vy9DXzdLYzdLZzdLX0dPW2Nrb3N7f2dver73UZorFVX7BXYPBbo7Egp3Jk6nMm67OobLPpLTQuMLTvMXVusPTu8PRvMXTrLnPpLTQsr7RvcXUwMjVvMXTtb/QusPRwMbSva27tLnHp7TJmanFwsfPv8XQvMPPusLPucHPucHQu8LPxcrTzdHYzNHYzdLayM7XytDakajNcpPJhaDNmK3Rma7Rma7RobPSqbnUqrrUsr7UtMDUrrvRq7jQq7nQtsHTu8XVuMLTtsHSt8HSp7XNkKTGh53DiJ7CjaHDlafGh53CZIW6s7vKsbrKr7nLrrnMrbjNqrfOsLvNs7zMsbvNsbvNs73Os73Otb7PtsHTwMrZur/IvMDHxczXytLeydHeydHexs/dv8natMHWo7XSkKfOkqjNq7nRuMLUusTVusTUvcbVucPUqbfQm63MmazKkqfIhZ3FbY2/bIy/q7bJpbPKqLbNsr7RtMDSqLjRpLTOqLXNqbfOsr7SusTUuMLTu8XWusTWwMnZvsjZuMLTusXYucTYucXYv8rbxM3dw8zcu8faobXVd5jLdJXJnbDPtMDUrbvSmq3NnrDOsL3SucPUu8XUvsfVv8fVucPTrLrPucLPvMTRwcjTv8fTwMjUxMvXv8jWtsLVvsfWxczZx87aydDcytHdx8/cw8zbw83cxs/exs/eyNHfytPgwszduMTZsL/YpbjWlK3UfZ7QY4zKW4LAeZnLkanPiKPOeJjKiqPMrbrRvMbVv8fVvcbUwMjUyc/YusLOsbrJucLQvsXQwMfSv8fUxczXyM/axMzYwcrYw8vZxMzaxc3byNDdy9Pfy9PgyNHfxM3dwcvdw83eytPh0Njk0trl0dnlydPjt8fenLTZfqDSdZnPfJ7PiKXRmbHUrr7XuMTXuMPVucPUwsvXx87Zv8fVu8TSs7zMrbfIrLnOsr3NsrzOq7nPrbrOsbvNrbrQqbbPp7XOrLrRt8LWv8nawcvcv8rbws3dw83ewMvdwMvdxM7fxtDhy9Tj0Njly9TjssPdnrbalLDXk6/WnbXXqLvYr7/XtcLWusXWv8jXvsfWu8XUvcbVusPSr7rNqbXKrLfKn7HKprXJn7XRnLfanbbXprvWq73Wrb3Wr77WqrrUn7PSnbPUqrzXtsTauMbcscLbrb7atMPcvMnevMnev8veytTjy9Xlucrhnbfbg6bWgqXVm7TXr8Dao7jWkazRk6rOmq3Lnq7KoK/KprPLsLrMrrfGt8DNsbvIi5WmhI+hh5SplbPVlrjenbnborvam7fZk7LZja/ZhavZf6jag6nZja7akLDbjK/bjK3XlrHUlq3OnK3GlKC0n7HLn7ndmrfdlrXdkbLcj7DakrDYl7PYlLLYjq3WjKvTg6XRgZ7Fh5m1i5munqe1maKwo6y5nae0h5KjgYyffoqdgI6imLDLmLTUlK3LkrbejrTeirLeiLDei6vShq/ehq3akKrMlanEmaW3sbvJrrjHm6a4k5+yiJSplKO5ma7IlrHTkqvLlK3MiZ++jafIiKXJkafElqe+oK7AmKKylZ+vmKKykpyspK66oqy4oaq3sLfCsLjEqrK+r7fCqrK9tr7IsLjCscTYtcnft8viscbdrrfCtsLQu8TQrrfEv8fRvcXRwMjTv8fSnKSwsbvIo669nqm5nKa3pq++qLLBrLbCqrTBp7C9qbK/n6m2qbK/qrO/rLXAo6y5pq+7k5qmoqu4lp+tnqi1o66/oKu8oKy9oa2+o6y8mKi5hJiteI2hcYeZfZOaiZ2nbHN1i52qhZmslaW5prTGqrnLlKi+dpKuc4CGe42ai5yqkJ2tj5urkJ2tjZmpipankp+wk6Cwk6Cwkp+vk6Cwkp+vkZ+vjZusd4mbcHd+bX2IZXqPZnyPkJytkZ6vjJqreYeRYnR8WneKXXyXV3iTUm+AYHl/X3mAWHN+XHSDWXKFUmt9Vm6EXnyUY4OXYYGTWnWKWHB6ZoB+XnuDU299YnuJaICOc4eZcYGUcXd+cIecZ4GSZn+VZn+WZYCaX3uTVXSET2+BS2h5Umt+VW+EWnV7W3GEX3OGXXqTXX2YVXiHVnmLVXeHUnGDTWp+UnCIU3KIUHCBU3OHXHqCYH6CYoShaY2veI+hk5echY6Tl5WTk5WYkJCTgYSIMzc+LDNAKCwzKTFAJy8/JS8+JSoxLjZBKzM9LC0vVG6AV3eOTmx8T22BUnCITU1Ec3t2dXxzgIV8e4R5foZ7gIZ9fIR5god/foV8f4h9hoyDgYt/hY19jpGBi5B9hIx8iY6Ff4h8gol/fIJ4gomDf4N+gIeAcnd0Ojs2eW1HcWI7T1FLWFlQXltILi8sMj5IdFJhHiEnbHNsf4V8e4N5eYB2e4B4SVk4UXpHR3k1V39JWII9X4ZDXYBJU308Vn9HSn04Vok8aY5MW442Y5E4aZBGW4w1Vow2YI9GUo06U4o9W4lIT4Y8XIhIUow5TYA1Qj4xjnpIspFBtJZJrpRRrJBKdGEzkH5LU1RgKzI6RmtDVn1LUX9DUHc7X35JT4AuVHs/UIIuT38uYIk8S38vQXIsUoYwUoUwVYsyWI0zVoo0VIgxTX8vU4cwT4EuTX4uUYQvU4cxUIMyWI80Wo01U4YwVYoxSXQxICMnFyMyDhYhICw6JTNDIyo0FhohKzlJGSIsIScvSWwyT4EuUIMwTHwtTXwvRncpT3c9QnEnRXYoUXo4Q3MnR3cpSnouSnstS4AsXYFFVoA8S4AsQ3EoRngpSHwqR3kpR3kqRm0uNmsqSX0rSn4rSX0rRXcpRXUpQ2MwOlUrSlpERFQ6Rl06RmA4O1IzTF5EQWAvRGUxRnYrRXYoRngpSn4sRnEuUGlNWF5aU0Y1Q2FmX3dPYnxRYXpRYnxSY35SZH5TY3xSY3xSYntSYntSZH5TY3xTZH1TYHhRZX9UVWtRY3tTZoFVZ4RVZoFVZ4RVZ4NVZHZSanphXnRQXnRPXnVPX29OaHdfX3dQYXpQYnxRYXtQYHlQXXZOYHpQb0FTdVZmWUBQREpPNDY7Q0RAQUJANzo9SUpDOjw+QEFARUZCNjg9SElDPkBAOz0/S0xFNjk9R0hEREVDOTs/S0xFPD5AQUJBRkdDNjk9SElDPkBAOz0/SkpDNTc8REVBQUNANzk8SElCOTo8Pj8+QkM/MzU5REVAcCInXjpEVygtNC0wNjg9Njg9Njg9Njk+Nzk+Nzk+Nzk+Nzo/Nzo/Nzo+ODo/ODo/ODo/ODo/OTtAODs/ODo/ODs/ODo/ODs/ODo/ODo/Nzo/Nzo/Nzo/Nzk+Nzo+Nzk+Njg9Njg9Njg9NTg8NTg8NTc8NDc7NTc8ZWJffX18h4SAh4R/iIaAiYaBhoR/goB7ioiCioiDiYaBjImEjImEjImEjYqFjIqFjYuGiIaBiYeCjouGjoyHjYuGi4mDjYuFjIqFjIqFjIqEjIqFg4J9iYaBioiDioiDioeChoR/iIaBiIWAhoR/hoR/gX97gX96UWpBY3haaoJYboBecoRhb4ReZH1SZn9UZoBUZ4FVZ4NVZ4FVaYRWaIJWZ4BVaIFVZ4FVZX9UaoRXbIhYa4dYaYRXaINVa4ZXaoZXaoVXa4RWaYNWa4hYZoBUaINWaIRVZX1TZH1SZn9UZX5TY3tRZX9TZX9SY3xRPnMpR2k5QGgvTWFESmFBS2w8QnUuQHcrO20nP3QqQ3ssRX8uP3QqR38wQ3wtQHYrQHYqQHYrR38uQ3wtRoEuQHYrP3QqQHcrQXcrRH0tQHYqQ3ssQ3gtP3QqP3UqQHYrQncrP3QqQXcrPnIpPnIpQHYqPnEpPG4oN2glNmYkOmklOWsmOm0nOm0nOGUnOmwnPXAqO24nOWsmPXMpO28oPW4nO28oO28oOWsmOm0nPHAoOm0nPHAoPHEoPHEoPHEoO28oPnQpOWomOm4nOm4nO24nOmklOGklPHEoPnEoO2spO28oOmwnN2glNWQkN2glNmQjMl8iNmclNWAlNmQlMmAiMV8iMmAiM2EjNWYkNmckNGMjNGQjMmAiM2EiOGglN2omNmclMV8iNWUkN2klNWYkOGsmNWYkMmAiNGQjNGQjM2EjNGQjNWUkNGQjM2MjNGMjMV4hMV4hL1ogMmAiNGQkMV4hMmEiLlogLFcfLFYeLFcfK1UeK1UeLlwgK1UeMVwjLlogLVkfLFcfMF0hLlsgLlogMF4hM2ElL10hLVkfMVwjL1wgLlogL1wgLlsgLlsgLFYeLlogLlsgL1wgLVgfMWEiMF8hLFcfL1wgLlogMV0hLFYeLFgfLVkfLVgf';
 async function gpuSelfTest(device, pipeline, buffer, ubuf, bind, format, ctx) {
   const cv = ctx.canvas;   // same size and format as the real canvas (big targets are where phones break), but off screen
   const small = QS.has('mkref') || QS.has('stsmall');   // reference / software-renderer runs: 320 x 240 is enough (cells are size independent)
