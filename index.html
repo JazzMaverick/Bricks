@@ -261,6 +261,264 @@ fn lane(t: f32, speed: f32, ph: f32, dir: f32) -> f32 {
   return select(880.0 - f, f - 80.0, dir > 0.0);
 }
 // meadow animals wander in any direction: x sweeps back and forth with a wobble, z (depth, + = nearer/lower) drifts slowly
+// ================= 3D animals: parts are placed in body space (f forward, w toward the animal's left, u up) and projected =================
+// heading hd: cos = screen +x, sin = away from the viewer; ground depth is foreshortened by 0.3 (same as the meadow)
+fn aP(f: f32, w: f32, u: f32, cs: vec2f) -> vec2f {
+  return vec2f(f * cs.x - w * cs.y, -0.3 * (f * cs.y + w * cs.x) - u);
+}
+// depth of a body-space point (> 0 = farther than the body centre)
+fn aD(f: f32, w: f32, cs: vec2f) -> f32 {
+  return f * cs.y + w * cs.x;
+}
+// round, top-lit capsule part
+fn aPart(c: vec3f, q: vec2f, a: vec2f, b: vec2f, r: f32, s: f32, k: vec3f) -> vec3f {
+  let pa: vec2f = q - a;
+  let ba: vec2f = b - a;
+  let h: f32 = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+  let dv: vec2f = pa - ba * h;
+  let n: vec2f = dv / max(r, 0.01);
+  let lt: f32 = clamp(0.92 - 0.24 * n.y - 0.08 * n.x - 0.14 * dot(n, n), 0.45, 1.15);
+  return mix(c, k * lt, cov((length(dv) - r) * s));
+}
+// quadruped. g1 = (half body length, body radius, leg length, neck length), g2 = (head radius, tail length, style, -)
+// styles: 1 horse, 2 deer, 3 goat, 4 pig, 5 donkey, 6 llama, 7 zebra, 8 fox, 9 rabbit, 10 cow, 11 sheep, 12 dog
+fn ani3(col: vec3f, p: vec2f, gy: f32, s: f32, hd: f32, x: f32, wph: f32, amp: f32, g1: vec4f, g2: vec4f, coat: vec3f, acc: vec3f) -> vec3f {
+  var c: vec3f = col;
+  let bl: f32 = g1.x;
+  let bh: f32 = g1.y;
+  let lg: f32 = g1.z;
+  let nk: f32 = g1.w;
+  let hr: f32 = g2.x;
+  let tl: f32 = g2.y;
+  let sty: i32 = i32(g2.z + 0.5);
+  let q0: vec2f = vec2f(p.x - x, p.y - gy) / s;
+  let ext: f32 = bl + nk + hr * 3.0 + 10.0;
+  if (abs(q0.x) > ext || q0.y > ext * 0.3 + 3.0 || q0.y < -(lg + bh * 2.0 + nk + hr * 4.0 + 10.0) - ext * 0.3) { return c; }
+  let cs: vec2f = vec2f(cos(hd), sin(hd));
+  var hop: f32 = 0.0;
+  if (sty == 9) { hop = abs(sin(wph * 0.5)) * 7.0 * min(1.0, amp); }
+  let q: vec2f = vec2f(q0.x, q0.y + hop);
+  // ground shadow: ellipse along the body direction
+  let sr: vec2f = vec2f(bl * abs(cs.x) + bh * 1.3, (bl * abs(cs.y) + bh * 1.3) * 0.3 + 1.2);
+  c = mix(c, c * 0.55, cov((length(q0 / sr) - 1.0) * min(sr.x, sr.y) * s) * 0.6);
+  let by: f32 = lg + bh;
+  let sw: f32 = sin(wph) * amp;
+  var lcol: vec3f = coat;
+  if (sty == 11) { lcol = acc; }
+  var hcol: vec3f = coat;
+  if (sty == 11) { hcol = acc; }
+  // neck / head anchor points (body space)
+  let nbF: f32 = bl * 0.72;
+  let nbU: f32 = by + bh * 0.35;
+  let ntF: f32 = nbF + nk * 0.5;
+  let ntU: f32 = nbU + nk * 0.87;
+  let hF: f32 = ntF + hr * 0.5;
+  let hU: f32 = ntU - hr * 0.1;
+  let tbF: f32 = -bl * 0.95;
+  let tbU: f32 = by + bh * 0.5;
+  // draw far-to-near: 0 far legs, 1 far end (head or tail), 2 body, 3 near legs, 4 near end
+  for (var stg: i32 = 0; stg < 5; stg = stg + 1) {
+    if (stg == 0 || stg == 3) {
+      for (var i: i32 = 0; i < 4; i = i + 1) {
+        var lf: f32 = bl * 0.62;
+        if (i >= 2) { lf = -bl * 0.62; }
+        var lw: f32 = bh * 0.5;
+        if ((i % 2) == 1) { lw = -bh * 0.5; }
+        let dp: f32 = aD(lf, lw, cs);
+        if ((stg == 0 && dp > 0.0) || (stg == 3 && dp <= 0.0)) {
+          let sg: f32 = 1.0 - 2.0 * f32((i + i / 2) % 2);
+          var swg: f32 = sw * sg * lg * 0.25;
+          var lift: f32 = max(0.0, sg * cos(wph)) * lg * 0.15 * min(amp, 1.0);
+          if (sty == 9) { swg = 0.0; lift = 0.0; }
+          var kd: f32 = bh * 0.25;
+          if (i >= 2) { kd = -bh * 0.35; }
+          var shd: f32 = 0.92;
+          if (stg == 0) { shd = 0.70; }
+          var r0: f32 = bh * 0.30 + 0.55;
+          if (sty == 11) { r0 = 1.15; }
+          let lt: vec2f = aP(lf, lw, by - bh * 0.2, cs);
+          let lk: vec2f = aP(lf + swg * 0.5 + kd, lw, lg * 0.5 + lift, cs);
+          let lb: vec2f = aP(lf + swg, lw, lift, cs);
+          c = aPart(c, q, lt, lk, r0, s, lcol * shd);
+          c = aPart(c, q, lk, lb, r0 * 0.66, s, lcol * shd);
+          if (sty != 8 && sty != 9 && sty != 12) {
+            c = aPart(c, q, lb, aP(lf + swg, lw, lift + 1.0, cs), r0 * 0.72, s, vec3f(0.12, 0.10, 0.09));
+          }
+        }
+      }
+    } else if (stg == 2) {
+      // body with coat patterns in body-local coordinates
+      let ra: vec2f = aP(-bl * 0.78, 0.0, by, cs);
+      let fa: vec2f = aP(bl * 0.78, 0.0, by, cs);
+      let pa: vec2f = q - ra;
+      let ba: vec2f = fa - ra;
+      let h: f32 = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+      let dv: vec2f = pa - ba * h;
+      var br: f32 = bh;
+      if (sty == 11) { br = bh + 0.8 * noise2(q * 1.1); }
+      let n: vec2f = dv / br;
+      var bc: vec3f = coat * (0.90 + 0.16 * noise2(q * 0.8));
+      if (sty == 7) { bc = mix(bc, acc, step(0.0, sin(h * bl * 2.4 + n.y * 2.2)) * 0.85); }
+      if (sty == 10) { bc = mix(bc, acc, step(0.60, noise2(vec2f(h * 4.5 + 2.3, n.y * 2.7 + n.x * 1.2 + 4.0)))); }
+      if (sty == 11) { bc = coat * (0.82 + 0.26 * noise2(q * 1.7)); }
+      if (sty == 4) { bc = coat; }
+      let lt: f32 = clamp(0.92 - 0.24 * n.y - 0.08 * n.x - 0.14 * dot(n, n), 0.45, 1.15);
+      c = mix(c, bc * lt, cov((length(dv) - br) * s));
+    } else {
+      let headStage: bool = (stg == 1 && cs.y > 0.0) || (stg == 4 && cs.y <= 0.0);
+      if (headStage) {
+        // horse / zebra mane on the back of the neck, then neck, ears, head, muzzle, eyes, horns
+        if (nk > 0.5) {
+          c = aPart(c, q, aP(nbF, 0.0, nbU, cs), aP(ntF, 0.0, ntU, cs), bh * 0.45 + 0.6, s, hcol * 0.95);
+          if (sty == 1 || sty == 7) {
+            c = aPart(c, q, aP(nbF - 1.4, 0.0, nbU + 0.8, cs), aP(ntF - 1.2, 0.0, ntU + 0.4, cs), 1.0, s, acc);
+          }
+        }
+        var earL: f32 = hr * 1.0;
+        if (sty == 2) { earL = hr * 1.5; } else if (sty == 5) { earL = hr * 2.6; } else if (sty == 6) { earL = hr * 1.7; } else if (sty == 8) { earL = hr * 1.4; } else if (sty == 9) { earL = hr * 3.3; } else if (sty == 4) { earL = hr * 0.8; } else if (sty == 11) { earL = hr * 0.9; }
+        var ecol: vec3f = hcol * 0.85;
+        if (sty == 8) { ecol = acc; }
+        for (var e: i32 = 0; e < 3; e = e + 1) {
+          // e 0: far-side ear, 1: head, 2: near-side ear
+          if (e == 1) {
+            c = aPart(c, q, aP(hF, 0.0, hU, cs), aP(hF, 0.0, hU, cs), hr, s, hcol);
+            var mz: vec3f = hcol * 1.05;
+            var mzR: f32 = hr * 0.6;
+            var mzL: f32 = hr * 1.4;
+            if (sty == 4) { mz = acc; mzR = hr * 0.75; mzL = hr * 1.0; }
+            if (sty == 5) { mz = vec3f(0.88, 0.84, 0.78); }
+            if (sty == 10) { mz = vec3f(0.86, 0.68, 0.64); mzL = hr * 1.1; mzR = hr * 0.72; }
+            if (sty == 12) { mz = coat * 0.75; }
+            c = aPart(c, q, aP(hF, 0.0, hU, cs), aP(hF + mzL, 0.0, hU - hr * 0.5, cs), mzR, s, mz);
+            for (var k: i32 = 0; k < 2; k = k + 1) {
+              let ew: f32 = hr * 0.58 * (1.0 - 2.0 * f32(k));
+              if (aD(hr * 0.35, ew, cs) < hr * 0.15) {
+                c = mix(c, vec3f(0.05, 0.05, 0.06), cov((length(q - aP(hF + hr * 0.35, ew, hU + hr * 0.3, cs)) - max(0.45, hr * 0.17)) * s));
+              }
+            }
+          } else {
+            var ew: f32 = hr * 0.55;
+            if (aD(0.0, ew, cs) > 0.0) { ew = -ew; }
+            if (e == 0) { ew = -ew; }
+            let eb: vec2f = aP(hF - hr * 0.25, ew, hU + hr * 0.7, cs);
+            if (sty != 3) {
+              var tlt: f32 = -0.15 * hr;
+              if (sty == 9) { tlt = -0.9 * hr; }
+              var eu: f32 = earL;
+              if (sty == 10 || sty == 12 || sty == 11) { eu = earL * 0.3; }
+              c = aPart(c, q, eb, aP(hF - hr * 0.25 + tlt, ew * 1.5, hU + hr * 0.7 + eu, cs), max(0.5, hr * 0.28), s, ecol);
+            }
+            if (sty == 2) {
+              let a0: vec2f = aP(hF - hr * 0.1, ew * 0.7, hU + hr * 0.9, cs);
+              let a1: vec2f = aP(hF - hr * 0.9, ew * 1.2, hU + hr * 3.4, cs);
+              c = aPart(c, q, a0, a1, 0.55, s, acc);
+              c = aPart(c, q, aP(hF - hr * 0.5, ew * 0.95, hU + hr * 2.2, cs), aP(hF + hr * 0.4, ew * 1.1, hU + hr * 3.0, cs), 0.45, s, acc);
+              c = aPart(c, q, aP(hF - hr * 0.8, ew * 1.15, hU + hr * 3.1, cs), aP(hF - hr * 1.8, ew * 1.4, hU + hr * 3.8, cs), 0.40, s, acc);
+            }
+            if (sty == 3) {
+              let b0: vec2f = aP(hF - hr * 0.2, ew * 0.6, hU + hr * 0.8, cs);
+              let b1: vec2f = aP(hF - hr * 1.1, ew * 0.8, hU + hr * 2.4, cs);
+              c = aPart(c, q, b0, b1, 0.6, s, acc);
+              c = aPart(c, q, b1, aP(hF - hr * 2.0, ew * 0.9, hU + hr * 2.7, cs), 0.5, s, acc);
+            }
+            if (sty == 10) {
+              c = aPart(c, q, aP(hF - hr * 0.1, ew * 0.6, hU + hr * 0.8, cs), aP(hF - hr * 0.1, ew * 1.3, hU + hr * 1.6, cs), 0.5, s, vec3f(0.90, 0.86, 0.74));
+            }
+          }
+        }
+        if (sty == 3) {
+          c = aPart(c, q, aP(hF + hr * 0.8, 0.0, hU - hr * 0.6, cs), aP(hF + hr * 0.6, 0.0, hU - hr * 1.9, cs), 0.5, s, vec3f(0.90, 0.88, 0.82));
+        }
+      } else if (stg == 1 || stg == 4) {
+        // tail
+        if (sty == 1 || sty == 7 || sty == 5) {
+          var tc: vec3f = acc;
+          if (sty == 5) { tc = coat * 0.7; }
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.5, 0.0, tbU - tl * 0.9, cs), 1.1, s, tc);
+        } else if (sty == 8) {
+          let te: vec2f = aP(tbF - tl, 0.0, tbU - tl * 0.25, cs);
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), te, 2.3, s, coat * 1.05);
+          c = aPart(c, q, te, te, 2.4, s, vec3f(0.98, 0.98, 0.98));
+        } else if (sty == 9) {
+          c = aPart(c, q, aP(tbF - 0.6, 0.0, tbU, cs), aP(tbF - 0.6, 0.0, tbU, cs), 1.7, s, acc);
+        } else if (sty == 4) {
+          c = mix(c, acc, cov((abs(length(q - aP(tbF - 1.6, 0.0, tbU + 1.0, cs)) - 1.3) - 0.35) * s));
+        } else if (sty == 12) {
+          let wg: f32 = sin(wph * 2.0) * 0.35;
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - tl * 0.55, wg * tl, tbU + tl * 0.8, cs), 0.9, s, coat);
+        } else if (sty == 10) {
+          let te: vec2f = aP(tbF - 1.0, 0.0, tbU - tl, cs);
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), te, 0.6, s, coat * 0.9);
+          c = aPart(c, q, te, te, 1.1, s, acc);
+        } else if (sty == 11) {
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.2, 0.0, tbU - tl, cs), 1.5, s, coat * 0.9);
+        } else {
+          var tc2: vec3f = coat * 0.85;
+          if (sty == 2) { tc2 = vec3f(0.95, 0.93, 0.88); }
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.6, 0.0, tbU - tl * 0.8, cs), 0.9, s, tc2);
+        }
+      }
+    }
+  }
+  return c;
+}
+// 3D hen (biped): legs, tail feathers, round body, near-side wing, neck + pecking head
+fn hen3(col: vec3f, p: vec2f, gy: f32, s: f32, hd: f32, x: f32, wph: f32, t: f32, fe: vec3f, lkA: f32) -> vec3f {
+  var c: vec3f = col;
+  let q: vec2f = vec2f(p.x - x, p.y - gy) / s;
+  if (abs(q.x) > 18.0 || q.y > 6.0 || q.y < -26.0) { return c; }
+  let cs: vec2f = vec2f(cos(hd), sin(hd));
+  let sr: vec2f = vec2f(5.0 * abs(cs.x) + 4.0, (5.0 * abs(cs.y) + 4.0) * 0.3 + 1.0);
+  c = mix(c, c * 0.55, cov((length(q / sr) - 1.0) * min(sr.x, sr.y) * s) * 0.6);
+  let pk: f32 = max(0.0, sin(t * 2.6 + x * 0.05)) * (1.0 - lkA);
+  let sw: f32 = sin(wph);
+  let lh: f32 = 6.0 * (1.0 - 0.85 * lkA);
+  let lc: vec3f = vec3f(0.85, 0.65, 0.18);
+  let hpF: f32 = 5.5 + pk * 2.5;
+  let hpU: f32 = lh + 11.5 - pk * 9.0;
+  var nw: f32 = 3.2;
+  if (aD(0.0, nw, cs) > 0.0) { nw = -nw; }
+  for (var stg: i32 = 0; stg < 4; stg = stg + 1) {
+    if (stg == 0) {
+      c = aPart(c, q, aP(0.0, 1.2, lh, cs), aP(sw * 2.0, 1.2, 0.3, cs), 0.5, s, lc * 0.85);
+      c = aPart(c, q, aP(0.0, -1.2, lh, cs), aP(-sw * 2.0, -1.2, 0.3, cs), 0.5, s, lc);
+    }
+    let headNow: bool = (stg == 1 && cs.y > 0.0) || (stg == 3 && cs.y <= 0.0);
+    let tailNow: bool = (stg == 1 && cs.y <= 0.0) || (stg == 3 && cs.y > 0.0);
+    if (tailNow) {
+      c = aPart(c, q, aP(-4.5, 0.0, lh + 5.0, cs), aP(-8.5, 0.0, lh + 10.5, cs), 1.6, s, fe * 0.8);
+    }
+    if (headNow) {
+      c = aPart(c, q, aP(3.5, 0.0, lh + 6.0, cs), aP(hpF, 0.0, hpU, cs), 1.5, s, fe);
+      c = aPart(c, q, aP(hpF, 0.0, hpU, cs), aP(hpF, 0.0, hpU, cs), 2.2, s, fe);
+      c = aPart(c, q, aP(hpF + 1.5, 0.0, hpU - 0.3, cs), aP(hpF + 3.8, 0.0, hpU - 0.7, cs), 0.7, s, vec3f(0.95, 0.55, 0.10));
+      c = aPart(c, q, aP(hpF + 0.2, 0.0, hpU + 2.2, cs), aP(hpF + 0.2, 0.0, hpU + 2.2, cs), 1.3, s, vec3f(0.85, 0.10, 0.10));
+      c = aPart(c, q, aP(hpF + 1.4, 0.0, hpU - 1.8, cs), aP(hpF + 1.4, 0.0, hpU - 1.8, cs), 0.8, s, vec3f(0.85, 0.10, 0.10));
+      for (var k: i32 = 0; k < 2; k = k + 1) {
+        let ew: f32 = 1.3 * (1.0 - 2.0 * f32(k));
+        if (aD(0.8, ew, cs) < 0.3) {
+          c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - aP(hpF + 0.8, ew, hpU + 0.4, cs)) - 0.45) * s));
+        }
+      }
+    }
+    if (stg == 2) {
+      c = aPart(c, q, aP(-2.0, 0.0, lh + 3.5, cs), aP(1.5, 0.0, lh + 3.8, cs), 5.6, s, fe);
+      c = aPart(c, q, aP(-3.0, nw, lh + 3.5, cs), aP(2.0, nw, lh + 4.8, cs), 1.5, s, fe * 0.78);
+    }
+  }
+  return c;
+}
+// heading of a wandering meadow animal from its velocity (x speed, depth speed; far = +)
+fn wanH(t: f32, v: f32, ph: f32) -> f32 {
+  let a: f32 = t * v / 360.0 + ph * 6.2832;
+  let dx: f32 = (360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) / 360.0;
+  let dz: f32 = 22.0 * cos(t * v / 230.0 + ph * 11.0) / 230.0;
+  return atan2(-dz / 0.3, dx);
+}
+// heading of a JS actor animal, unpacked from act.w
+fn actH(w: f32) -> f32 {
+  return (floor(w / 1000.0) - 1.0) / 100.0;
+}
 fn wanX(t: f32, v: f32, ph: f32) -> f32 {
   let a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
@@ -285,24 +543,8 @@ fn wanZ(t: f32, v: f32, ph: f32, g: f32) -> f32 {
 }
 // facing / tilt / body-length factor from a heading: ch = cos(heading) (screen x part), sz = screen-y slope part.
 // Facing flips where |ch| is smallest (body seen nearly head-on), so a U-turn reads as a smooth turn.
-fn turnV(ch: f32, sz: f32) -> vec3f {
-  let ac = abs(ch);
-  let fc = step(0.0, ch) * 2.0 - 1.0;
-  let tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.32, 0.32) * smoothstep(0.1, 0.4, ac);
-  return vec3f(fc, tl, 0.2 + 0.8 * sqrt(ac));
-}
-fn wanV(t: f32, v: f32, ph: f32) -> vec3f {
-  let a = t * v / 360.0 + ph * 6.2832;
-  let dx = (360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) / 360.0;
-  let dz = 22.0 * cos(t * v / 230.0 + ph * 11.0) / 230.0;
-  return turnV(dx / sqrt(dx * dx + dz * dz / 0.09 + 0.003), dz / 0.3);
-}
 // JS actor animals pack heading and depth into w: w = 1000 * (round(heading * 100) + 1) + z + 50
 fn actZ(w: f32) -> f32 { return w - 1000.0 * floor(w / 1000.0) - 50.0; }
-fn actV(w: f32) -> vec3f {
-  let hd = (floor(w / 1000.0) - 1.0) / 100.0;
-  return turnV(cos(hd), -0.3 * sin(hd));
-}
 // depth-sorted drawing on the back meadow: cz = (colour, ground y of whatever covers this pixel).
 // nw is drawn only if its ground line g is nearer (larger y) than what is already there, so a far animal stays
 // behind a nearer animal or tree whatever order they are drawn in.
@@ -312,12 +554,6 @@ fn zdraw(cz: vec4f, nw: vec3f, g: f32) -> vec4f {
   return vec4f(mix(cz.xyz, nw, ok), mix(cz.w, g, ok * ch));
 }
 // rotate the sample point around the animal's feet (pv) so the whole body tilts by ang; k < 1 shortens the body (turned away from side view)
-fn tiltP(p: vec2f, pv: vec2f, ang: f32, k: f32) -> vec2f {
-  let d = p - pv;
-  let c = cos(ang);
-  let sn = sin(ang);
-  return pv + vec2f((c * d.x + sn * d.y) / k, c * d.y - sn * d.x);
-}
 fn smin(a: f32, b: f32, k: f32) -> f32 {
   let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -812,137 +1048,6 @@ fn birdSp(col: vec3f, p: vec2f, bx: f32, by: f32, s: f32, dir: f32, ph: f32, t: 
 
 // ================= back-meadow animals: generic quadruped. g1 = (body half-length, body half-height, leg length, neck length),
 // g2 = (head radius, tail length, style, leg swing). style: 1 horse 2 deer 3 goat 4 pig 5 donkey 6 llama 7 zebra 8 fox 9 rabbit =================
-fn quadObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, x: f32, wph: f32, g1: vec4f, g2: vec4f, coat: vec3f, acc: vec3f) -> vec3f {
-  var c: vec3f = col;
-  let bl: f32 = g1.x;
-  let bh: f32 = g1.y;
-  let lg: f32 = g1.z;
-  let nk: f32 = g1.w;
-  let hr: f32 = g2.x;
-  let tl: f32 = g2.y;
-  let sty: i32 = i32(g2.z + 0.5);
-  let amp: f32 = g2.w;
-  let q0: vec2f = vec2f((p.x - x) * dir, p.y - gy) / s;
-  let top: f32 = lg + bh * 2.0 + nk + hr * 3.0 + 8.0;
-  if (abs(q0.x) > bl + nk + hr * 3.0 + 14.0 || q0.y > 3.0 || q0.y < -top) { return c; }
-  var hop: f32 = 0.0;
-  if (sty == 9) { hop = abs(sin(wph * 0.5)) * 7.0 * min(1.0, amp); }
-  let q: vec2f = vec2f(q0.x, q0.y + hop);
-  let sw: f32 = sin(wph) * amp;
-  c = groundShadow(c, q0, 0.0, bl * 1.1, s, 0.6);
-  let by: f32 = -lg - bh;
-  for (var i: i32 = 0; i < 4; i = i + 1) {
-    let v: f32 = f32(i) - 1.5;
-    let lx: f32 = bl * (0.3 * v + 0.27 * sign(v));
-    let sg: f32 = 1.0 - 2.0 * f32(i % 2);
-    var swing: f32 = sw * sg * lg * 0.22;
-    var lift: f32 = max(0.0, sg * cos(wph)) * lg * 0.16 * min(amp, 1.0);
-    if (sty == 9) { swing = 0.0; lift = 0.0; }
-    var kd: f32 = bh * 0.22;
-    if (lx < 0.0) { kd = -bh * 0.30; }
-    var hoof: f32 = 1.0;
-    if (sty == 8 || sty == 9) { hoof = 0.0; }
-    var hcol: vec3f = vec3f(0.12, 0.10, 0.09);
-    if (sty == 4) { hcol = coat * 0.55; }
-    var shd: f32 = 0.80;
-    if ((i % 2) == 1) { shd = 0.64; }
-    let r0: f32 = bh * 0.30 + 0.55;
-    c = legJ(c, q, s, vec2f(lx, by + bh * 0.3), vec2f(lx + swing, -0.3 - lift), r0, r0 * 0.62, kd, coat * shd, hcol, hoof);
-  }
-  var bcol: vec3f = coat * (0.80 + 0.25 * clamp((by - q.y + bh) / (bh * 2.0), 0.0, 1.0));
-  if (sty == 7) {
-    let st1: f32 = step(0.0, sin(q.x * 1.25 + q.y * 0.7));
-    bcol = mix(bcol, acc, st1 * 0.85);
-  }
-  let nb: vec2f = vec2f(bl * 0.78, by - bh * 0.7);
-  let nt: vec2f = nb + vec2f(0.5, -0.87) * nk;
-  let hc: vec2f = nt + vec2f(hr * 0.5, -hr * 0.1);
-  if (nk > 0.5) {
-    c = mix(c, coat * 0.95, cov(sdSeg(q, nb, nt, bh * 0.5 + 0.6) * s));
-    if (sty == 1 || sty == 7) {
-      c = mix(c, acc, cov(sdSeg(q, nb + vec2f(-1.4, -0.6), nt + vec2f(-1.4, -0.3), 1.0) * s));
-    }
-  }
-  var bd: f32 = sdRBox(q, vec2f(0.0, by), vec2f(bl, bh), bh * 0.8);
-  bd = smin(bd, length((q - vec2f(bl * 0.55, by - bh * 0.15)) * vec2f(0.8, 1.0)) - bh * 1.05, bh * 0.6);
-  bd = smin(bd, length((q - vec2f(-bl * 0.62, by - bh * 0.1)) * vec2f(0.85, 1.0)) - bh * 1.02, bh * 0.6);
-  var fz: f32 = 0.16;
-  if (sty == 4) { fz = 0.04; }   // smooth pig skin
-  bcol = bcol * (1.0 - fz * 0.6 + fz * noise2(q * 0.8)) * (1.0 - 0.22 * smoothstep(by + bh * 0.2, by + bh * 1.1, q.y));
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, coat, cov((length(q - hc) - hr) * s));
-  var mz: vec3f = coat * 1.05;
-  var mzR: f32 = hr * 0.6;
-  var mzL: f32 = hr * 1.4;
-  if (sty == 4) { mz = acc; mzR = hr * 0.75; mzL = hr * 1.0; }
-  if (sty == 5) { mz = vec3f(0.88, 0.84, 0.78); }
-  c = mix(c, mz, cov(sdSeg(q, hc, hc + vec2f(mzL, hr * 0.5), mzR) * s));
-  c = mix(c, vec3f(0.05, 0.05, 0.06), cov((length(q - (hc + vec2f(hr * 0.35, -hr * 0.3))) - max(0.5, hr * 0.18)) * s));
-  c = mix(c, vec3f(0.95, 0.95, 0.95), cov((length(q - (hc + vec2f(hr * 0.42, -hr * 0.38))) - max(0.18, hr * 0.06)) * s) * 0.8);
-  var earL: f32 = hr * 1.0;
-  if (sty == 2) { earL = hr * 1.5; } else if (sty == 5) { earL = hr * 2.6; } else if (sty == 6) { earL = hr * 1.7; } else if (sty == 8) { earL = hr * 1.4; } else if (sty == 9) { earL = hr * 3.3; } else if (sty == 4) { earL = hr * 0.8; }
-  var tilt: f32 = -0.15 * hr;
-  if (sty == 9) { tilt = -0.9 * hr; }
-  let eb: vec2f = hc + vec2f(-hr * 0.25, -hr * 0.8);
-  var ecol: vec3f = coat * 0.85;
-  if (sty == 8) { ecol = acc; }
-  if (sty != 3) {
-    c = mix(c, ecol, cov(sdSeg(q, eb, eb + vec2f(tilt, -earL), max(0.5, hr * 0.28)) * s));
-  }
-  if (sty == 2) {
-    let ab: vec2f = hc + vec2f(-hr * 0.1, -hr * 0.9);
-    c = mix(c, acc, cov(sdSeg(q, ab, ab + vec2f(-hr * 0.8, -hr * 2.6), 0.55) * s));
-    c = mix(c, acc, cov(sdSeg(q, ab + vec2f(-hr * 0.4, -hr * 1.3), ab + vec2f(hr * 0.5, -hr * 2.2), 0.45) * s));
-    c = mix(c, acc, cov(sdSeg(q, ab + vec2f(-hr * 0.7, -hr * 2.2), ab + vec2f(-hr * 1.7, -hr * 2.9), 0.4) * s));
-  }
-  if (sty == 3) {
-    let hb: vec2f = hc + vec2f(-hr * 0.2, -hr * 0.8);
-    c = mix(c, acc, cov(sdSeg(q, hb, hb + vec2f(-hr * 0.9, -hr * 1.6), 0.6) * s));
-    c = mix(c, acc, cov(sdSeg(q, hb + vec2f(-hr * 0.9, -hr * 1.6), hb + vec2f(-hr * 1.8, -hr * 1.9), 0.5) * s));
-    c = mix(c, vec3f(0.90, 0.88, 0.82), cov(sdSeg(q, hc + vec2f(hr * 0.8, hr * 0.6), hc + vec2f(hr * 0.6, hr * 1.9), 0.5) * s));
-  }
-  let tb: vec2f = vec2f(-bl * 0.95, by - bh * 0.5);
-  if (sty == 1 || sty == 7 || sty == 5) {
-    var tc: vec3f = acc;
-    if (sty == 5) { tc = coat * 0.7; }
-    c = mix(c, tc, cov(sdSeg(q, tb, tb + vec2f(-1.5, tl * 0.9), 1.1) * s));
-  } else if (sty == 8) {
-    let te: vec2f = tb + vec2f(-tl, tl * 0.25);
-    c = mix(c, coat * 1.05, cov(sdSeg(q, tb, te, 2.3) * s));
-    c = mix(c, vec3f(0.98, 0.98, 0.98), cov((length(q - te) - 2.4) * s));
-  } else if (sty == 9) {
-    c = mix(c, acc, cov((length(q - (tb + vec2f(-0.6, 0.0))) - 1.7) * s));
-  } else if (sty == 4) {
-    c = mix(c, acc, cov((abs(length(q - (tb + vec2f(-1.6, -1.0))) - 1.3) - 0.35) * s));
-  } else {
-    var tc2: vec3f = coat * 0.85;
-    if (sty == 2) { tc2 = vec3f(0.95, 0.93, 0.88); }
-    c = mix(c, tc2, cov(sdSeg(q, tb, tb + vec2f(-1.6, -tl * 0.8), 0.9) * s));
-  }
-  return c;
-}
-fn henObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, x: f32, wph: f32, t: f32, fe: vec3f) -> vec3f {
-  var c: vec3f = col;
-  let q: vec2f = vec2f((p.x - x) * dir, p.y - gy) / s;
-  if (abs(q.x) > 18.0 || q.y > 3.0 || q.y < -24.0) { return c; }
-  c = groundShadow(c, q, 0.0, 6.0, s, 0.6);
-  let pk: f32 = max(0.0, sin(t * 2.6 + x * 0.05));
-  let sw: f32 = sin(wph);
-  let lc: vec3f = vec3f(0.85, 0.65, 0.18);
-  c = mix(c, lc, cov(sdSeg(q, vec2f(0.5, -6.0), vec2f(0.5 + sw * 2.0, -0.3), 0.5) * s));
-  c = mix(c, lc, cov(sdSeg(q, vec2f(-0.5, -6.0), vec2f(-0.5 - sw * 2.0, -0.3), 0.5) * s));
-  c = mix(c, fe * 0.8, cov(sdSeg(q, vec2f(-4.5, -11.0), vec2f(-8.5, -16.5), 1.6) * s));
-  c = mix(c, fe, cov((length((q - vec2f(0.0, -9.5)) * vec2f(1.0, 1.15)) - 6.0) * s));
-  c = mix(c, fe * 0.78, cov(sdSeg(q, vec2f(-3.0, -9.5), vec2f(2.0, -8.2), 1.5) * s));
-  let hp: vec2f = vec2f(5.5 + pk * 2.5, -17.5 + pk * 9.0);
-  c = mix(c, fe, cov(sdSeg(q, vec2f(3.5, -12.0), hp, 1.5) * s));
-  c = mix(c, fe, cov((length(q - hp) - 2.2) * s));
-  c = mix(c, vec3f(0.95, 0.55, 0.10), cov(sdSeg(q, hp + vec2f(1.5, 0.3), hp + vec2f(3.8, 0.7), 0.7) * s));
-  c = mix(c, vec3f(0.85, 0.10, 0.10), cov((length(q - (hp + vec2f(0.2, -2.2))) - 1.3) * s));
-  c = mix(c, vec3f(0.85, 0.10, 0.10), cov((length(q - (hp + vec2f(1.4, 1.8))) - 0.8) * s));
-  c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - (hp + vec2f(0.8, -0.4))) - 0.45) * s));
-  return c;
-}
 
 // ================= front-lawn play: players, ball / frisbee / baseball / RC car =================
 // pose = (throwing arm angle, off arm angle, kicking leg angle, unused); angles from straight down, positive = forward
@@ -1042,10 +1147,6 @@ fn rcCarObj(col: vec3f, p: vec2f, t: f32) -> vec3f {
 }
 // ================= night lights, street lamps, mountain road, lying-down helper =================
 // animals lying down at night: the drawing is shifted down by the leg length and clipped at the ground line
-fn lie(prev: vec3f, nw: vec3f, p: vec2f, gy: f32, sl: f32) -> vec3f {
-  let m: f32 = max(step(p.y, gy + 0.5), step(sl, 0.01));
-  return mix(prev, nw, m);
-}
 // people walking onto / off the lawn before and after the games (pr 0 = gone, 1 = at their spot; wd +1 arriving, -1 leaving)
 fn walkerObj(col: vec3f, p: vec2f, gy: f32, s: f32, shirt: vec3f, pants: vec3f, hair: vec3f, home: f32, pr: f32, wd: f32) -> vec3f {
   if (pr <= 0.001) { return col; }
@@ -1556,12 +1657,26 @@ fn railHeads(t: f32) -> vec2f {
   return vec2f(fract((t * 38.0 + 300.0) / 2400.0) * 2400.0 - 700.0, 1500.0 - fract((t * 46.0 + 900.0) / 2400.0) * 2400.0);
 }
 fn railway(col: vec3f, p: vec2f, t: f32) -> vec3f {
-  if (p.y < 322.0 || p.y > 352.0) { return col; }
+  if (p.y < 322.0 || p.y > 380.0) { return col; }
   var c: vec3f = col;
   let sx: f32 = p.x + t * 3.7;
-  // gravel embankment for both tracks
+  // elevated viaduct: concrete pillars every 56 px standing on the meadow edge (y 377), lamp on each pillar
+  let pu: f32 = sx - (floor(sx / 56.0) + 0.5) * 56.0;
+  let pw: f32 = 2.4 + 0.5 * smoothstep(358.0, 377.0, p.y);   // slight taper, wider at the foot
+  let pil: f32 = cov(abs(pu) - pw) * step(354.0, p.y) * step(p.y, 377.5);
+  var pc: vec3f = mix(vec3f(0.70, 0.69, 0.66), vec3f(0.48, 0.47, 0.45), smoothstep(-pw, pw, pu));   // lit left, shaded right
+  pc = pc * (0.70 + 0.30 * smoothstep(355.0, 362.0, p.y));   // shadow under the deck
+  c = mix(c, pc, pil);
+  c = mix(c, vec3f(0.62, 0.61, 0.58), cov(sdBox(vec2f(pu, p.y), vec2f(0.0, 356.6), vec2f(4.2, 1.2))));   // pillar cap
+  c = mix(c, vec3f(0.20, 0.20, 0.22), cov(sdBox(vec2f(pu, p.y), vec2f(0.0, 361.0), vec2f(1.2, 0.9))));   // lamp housing
+  c = mix(c, vec3f(0.85, 0.82, 0.70), cov(sdBox(vec2f(pu, p.y), vec2f(0.0, 361.6), vec2f(0.8, 0.35))));   // lamp lens
+  // deck: gravel bed for both tracks on a concrete girder
   let gv: vec3f = vec3f(0.50, 0.47, 0.42) * (0.86 + 0.2 * hash2(floor(vec2f(sx * 1.3, p.y * 1.3))));
-  c = mix(c, gv * (0.85 + 0.15 * smoothstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.2) - 5.2));
+  c = mix(c, gv * (0.85 + 0.15 * smoothstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.0) - 5.5));
+  let gf: vec3f = mix(vec3f(0.78, 0.77, 0.74), vec3f(0.52, 0.51, 0.49), smoothstep(350.5, 355.5, p.y));
+  c = mix(c, gf, cov(abs(p.y - 353.0) - 2.5));   // girder face
+  c = mix(c, vec3f(0.88, 0.87, 0.84), cov(abs(p.y - 350.7) - 0.4));   // parapet edge highlight
+  c = mix(c, vec3f(0.30, 0.30, 0.31), cov(abs(p.y - 355.6) - 0.35) * 0.8);   // girder underside
   // sleepers and two steel rails per track (far track y 342, near track y 348)
   let sl: f32 = step(fract(sx / 3.0), 0.42);
   c = mix(c, vec3f(0.30, 0.22, 0.16), sl * (cov(abs(p.y - 342.0) - 1.0) + cov(abs(p.y - 348.0) - 1.0)));
@@ -1591,10 +1706,20 @@ fn trainLit(p: vec2f, hx: f32, ty: f32, dir: f32, seed: f32) -> vec3f {
   e = e + vec3f(1.0, 0.85, 0.55) * exp(-abs(p.y - (ty - 5.2)) * 0.35) * step(0.0, lu) * step(lu, 5.0 * L) * 0.10;   // soft window spill
   return e;
 }
+// night: lamp on every viaduct pillar (bulb glow + light washing down the pillar + small pool on the meadow)
+fn pillarLights(p: vec2f, t: f32) -> vec3f {
+  let sx: f32 = p.x + t * 3.7;
+  let pu: f32 = sx - (floor(sx / 56.0) + 0.5) * 56.0;
+  let lp: vec2f = vec2f(pu, p.y - 361.6);
+  var e: vec3f = vec3f(1.0, 0.86, 0.58) * (exp(-length(lp) * 0.55) * 1.6 + exp(-length(lp) * 0.12) * 0.18);
+  e = e + vec3f(1.0, 0.80, 0.50) * exp(-abs(pu) * 0.6) * smoothstep(361.0, 363.0, p.y) * exp(-(p.y - 362.0) * 0.07) * step(p.y, 377.5) * 0.35;
+  e = e + vec3f(1.0, 0.78, 0.48) * exp(-length(vec2f(pu * 0.35, (p.y - 377.0) * 1.2)) * 0.5) * 0.30;
+  return e;
+}
 fn trainLights(p: vec2f, t: f32) -> vec3f {
-  if (p.y < 290.0 || p.y > 362.0) { return vec3f(0.0); }
+  if (p.y < 290.0 || p.y > 382.0) { return vec3f(0.0); }
   let hx: vec2f = railHeads(t);
-  return trainLit(vec2f(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2f(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
+  return pillarLights(p, t) + trainLit(vec2f(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2f(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
 }
 // middle hills detail: scattered conifers, meadow clearings and rock outcrops (md = depth below the ridge)
 fn midDetail(lc0: vec3f, p: vec2f, t: f32, xs: f32, y: f32, md: f32) -> vec3f {
@@ -1776,128 +1901,6 @@ fn lawnScene(col: vec3f, p: vec2f, t: f32, pr: f32, wd: f32) -> vec3f {
   c = frisbeeObj(c, p, fp, wob, t);
   return c;
 }
-fn cowObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, brown: f32, st: vec4f) -> vec3f {
-  var c: vec3f = col;
-  let q0: vec2f = vec2f((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 30.0 || q0.y > 3.0 || q0.y < -28.0) { return c; }
-  let sw: f32 = sin(st.y) * st.z;
-  let coat: vec3f = mix(vec3f(0.93, 0.93, 0.91), vec3f(0.48, 0.30, 0.17), brown);
-  c = groundShadow(c, q0, 2.0, 17.0, s, 0.6);
-  let q: vec2f = q0;
-  for (var i: i32 = 0; i < 4; i = i + 1) {
-    var lx: f32 = -10.0 + f32(i) * 5.0;
-    if (i >= 2) { lx = 6.0 + f32(i - 2) * 5.0; }
-    let sg: f32 = 1.0 - 2.0 * f32(i % 2);
-    let lift: f32 = max(0.0, sg * cos(st.y)) * 1.6 * min(st.z, 1.0);
-    var kd: f32 = 0.8;
-    if (i < 2) { kd = -1.2; }
-    var shd: f32 = 0.82;
-    if ((i % 2) == 1) { shd = 0.64; }
-    c = legJ(c, q, s, vec2f(lx, -10.0), vec2f(lx + sw * sg * 2.5, -0.4 - lift), 1.7, 1.15, kd, coat * shd, vec3f(0.14, 0.12, 0.10), 1.0);
-  }
-  // tail with a dark tuft, swishing
-  let te: vec2f = vec2f(-16.2 + sin(st.y * 0.7) * 1.2, -9.5);
-  c = mix(c, coat * 0.75, cov(sdSeg(q, vec2f(-14.0, -19.0), te, 0.6) * s));
-  c = mix(c, vec3f(0.15, 0.12, 0.10), cov((length(q - te) - 1.2) * s));
-  // body: barrel + shoulders + hip bones, irregular spots, fur noise, light from above
-  var bd: f32 = sdRBox(q, vec2f(0.0, -14.5), vec2f(13.5, 6.5), 4.0);
-  bd = smin(bd, length(q - vec2f(9.0, -15.5)) - 6.4, 2.5);
-  bd = smin(bd, length(q - vec2f(-10.0, -16.0)) - 6.0, 2.5);
-  var bcol: vec3f = coat * (0.80 + 0.28 * clamp((-q.y - 8.0) / 13.0, 0.0, 1.0));
-  let s1: f32 = cov((length((q - vec2f(-5.0, -16.0)) * vec2f(0.8, 1.0)) - 4.6 + noise2(q * 0.9) * 1.6) * s);
-  let s2: f32 = cov((length(q - vec2f(6.0, -12.0)) - 3.4 + noise2(q * 1.1 + vec2f(4.0, 4.0)) * 1.4) * s);
-  let s3: f32 = cov((length(q - vec2f(-11.5, -12.5)) - 2.6 + noise2(q * 1.3 + vec2f(9.0, 9.0)) * 1.2) * s);
-  bcol = mix(bcol, vec3f(0.10, 0.09, 0.09), max(max(s1, s2), s3) * (1.0 - brown));
-  bcol = bcol * (0.93 + 0.10 * noise2(q * 1.6));
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, vec3f(0.92, 0.70, 0.68), cov((length((q - vec2f(-5.5, -8.2)) * vec2f(1.0, 1.4)) - 2.2) * s));
-  // neck, head, muzzle, nostril, ear, horn, eye
-  c = mix(c, coat * 0.92, cov(sdSeg(q, vec2f(12.0, -16.0), vec2f(16.0, -17.0), 3.6) * s));
-  let hc: vec2f = vec2f(17.5, -17.0);
-  c = mix(c, coat * 0.95, cov(sdRBox(q, hc, vec2f(3.2, 3.6), 2.0) * s));
-  c = mix(c, vec3f(0.88, 0.66, 0.62), cov(sdRBox(q, hc + vec2f(2.8, 2.6), vec2f(2.3, 2.0), 1.4) * s));
-  c = mix(c, vec3f(0.35, 0.22, 0.22), cov((length(q - (hc + vec2f(4.3, 2.4))) - 0.45) * s));
-  c = mix(c, coat * 0.75, cov(sdSeg(q, hc + vec2f(-2.0, -2.6), hc + vec2f(-4.4, -2.2), 1.0) * s));
-  c = mix(c, vec3f(0.92, 0.88, 0.78), cov(sdSeg(q, hc + vec2f(-0.6, -3.4), hc + vec2f(-1.2, -5.2), 0.55) * s));
-  c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - (hc + vec2f(1.0, -0.9))) - 0.7) * s));
-  c = mix(c, vec3f(0.95, 0.95, 0.95), cov((length(q - (hc + vec2f(1.2, -1.1))) - 0.22) * s) * 0.8);
-  return c;
-}
-fn sheepObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, st: vec4f) -> vec3f {
-  var c: vec3f = col;
-  let q0: vec2f = vec2f((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -26.0) { return c; }
-  let sw: f32 = sin(st.y) * st.z;
-  c = groundShadow(c, q0, 0.0, 11.0, s, 0.6);
-  let q: vec2f = q0;
-  let lc: vec3f = vec3f(0.18, 0.15, 0.14);
-  for (var i: i32 = 0; i < 4; i = i + 1) {
-    let lx: f32 = -6.5 + f32(i) * 4.3;
-    let sg: f32 = 1.0 - 2.0 * f32(i % 2);
-    let lift: f32 = max(0.0, sg * cos(st.y)) * 1.2 * min(st.z, 1.0);
-    var kd: f32 = 0.5;
-    if (i < 2) { kd = -0.7; }
-    var shd: f32 = 1.0;
-    if ((i % 2) == 1) { shd = 0.72; }
-    c = legJ(c, q, s, vec2f(lx, -6.5), vec2f(lx + sw * sg * 1.8, -0.4 - lift), 1.0, 0.75, kd, lc * shd, vec3f(0.07, 0.06, 0.06), 1.0);
-  }
-  // fleece: lumpy outline + small curls
-  let wool: vec3f = vec3f(0.95, 0.94, 0.90) * (0.74 + 0.30 * clamp((-q.y - 4.0) / 15.0, 0.0, 1.0)) * (0.86 + 0.18 * noise2(q * 2.6));
-  c = mix(c, wool * 0.85, cov((length(q - vec2f(-10.5, -11.5)) - 2.0) * s));
-  var dW: f32 = min(min(length(q - vec2f(-5.5, -12.0)) - 6.2, length(q - vec2f(0.5, -14.0)) - 7.0), min(length(q - vec2f(5.5, -12.0)) - 6.0, length(q - vec2f(0.0, -9.5)) - 5.8));
-  dW = dW - noise2(q * 0.9) * 1.6 - noise2(q * 2.2 + vec2f(3.0, 3.0)) * 0.6 + 1.0;
-  c = mix(c, wool, cov(dW * s));
-  // dark face with muzzle, ear, wool top-knot, eye
-  let hc: vec2f = vec2f(11.5, -12.5);
-  c = mix(c, lc, cov((length((q - hc) * vec2f(1.0, 0.85)) - 3.2) * s));
-  c = mix(c, lc, cov(sdSeg(q, hc + vec2f(1.0, 0.5), hc + vec2f(3.4, 1.6), 1.6) * s));
-  c = mix(c, lc * 1.4, cov(sdSeg(q, hc + vec2f(-1.2, -1.8), hc + vec2f(-3.6, -0.8), 0.8) * s));
-  c = mix(c, wool, cov((length(q - (hc + vec2f(-0.6, -2.6))) - 1.9 - noise2(q * 2.0) * 0.5) * s));
-  c = mix(c, vec3f(0.85, 0.78, 0.50), cov((length(q - (hc + vec2f(1.2, -0.8))) - 0.6) * s));
-  c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - (hc + vec2f(1.3, -0.8))) - 0.28) * s));
-  return c;
-}
-fn dogObj(col: vec3f, p: vec2f, gy: f32, s: f32, dir: f32, st: vec4f, t: f32) -> vec3f {
-  var c: vec3f = col;
-  let q0: vec2f = vec2f((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -22.0) { return c; }
-  let sw: f32 = sin(st.y) * st.z;
-  let fur: vec3f = vec3f(0.66, 0.42, 0.18);
-  c = groundShadow(c, q0, 0.0, 10.0, s, 0.6);
-  let q: vec2f = q0;
-  for (var i: i32 = 0; i < 4; i = i + 1) {
-    var lx: f32 = -6.0 + f32(i) * 3.0;
-    if (i >= 2) { lx = 5.0 + f32(i - 2) * 3.0; }
-    let sg: f32 = 1.0 - 2.0 * f32(i % 2);
-    let lift: f32 = max(0.0, sg * cos(st.y)) * 1.6 * min(st.z, 1.2);
-    var kd: f32 = 0.5;
-    if (i < 2) { kd = -0.9; }
-    var shd: f32 = 0.82;
-    if ((i % 2) == 1) { shd = 0.62; }
-    c = legJ(c, q, s, vec2f(lx, -6.5), vec2f(lx + sw * sg * 3.0, -0.4 - lift), 1.15, 0.8, kd, fur * shd, fur * 0.45, 1.0);
-  }
-  // wagging tail
-  let tw: f32 = sin(t * 9.0) * 1.4;
-  let tm: vec2f = vec2f(-11.0, -13.0 + tw * 0.5);
-  c = mix(c, fur * 0.9, cov(min(sdSeg(q, vec2f(-8.0, -10.0), tm, 0.9), sdSeg(q, tm, vec2f(-12.5 + tw * 0.4, -16.0 + tw), 0.7)) * s));
-  // body: deep chest, tucked waist, lighter belly
-  var bd: f32 = sdRBox(q, vec2f(0.0, -8.8), vec2f(8.0, 3.0), 2.4);
-  bd = smin(bd, length((q - vec2f(5.0, -9.0)) * vec2f(0.9, 1.0)) - 4.0, 2.0);
-  var bcol: vec3f = fur * (0.82 + 0.28 * clamp((-q.y - 5.0) / 8.0, 0.0, 1.0)) * (0.92 + 0.12 * noise2(q * 1.5));
-  bcol = mix(bcol, vec3f(0.92, 0.82, 0.65), smoothstep(-7.5, -5.8, q.y) * 0.45);
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, vec3f(0.85, 0.12, 0.12), cov(sdSeg(q, vec2f(8.2, -13.6), vec2f(9.6, -10.2), 0.75) * s));
-  // head, snout, nose, floppy ear, eye, tongue when running
-  let hc: vec2f = vec2f(10.8, -13.6);
-  c = mix(c, fur, cov((length(q - hc) - 3.2) * s));
-  c = mix(c, fur * 0.95, cov(sdRBox(q, hc + vec2f(3.4, 1.0), vec2f(2.4, 1.4), 1.0) * s));
-  c = mix(c, vec3f(0.06, 0.05, 0.05), cov((length(q - (hc + vec2f(5.6, 0.4))) - 0.75) * s));
-  if (st.z > 1.2) { c = mix(c, vec3f(0.92, 0.40, 0.45), cov(sdSeg(q, hc + vec2f(4.0, 2.3), hc + vec2f(4.5, 3.7), 0.5) * s)); }
-  c = mix(c, fur * 0.55, cov(sdSeg(q, hc + vec2f(-0.8, -2.4), hc + vec2f(-2.0, 1.6 + sin(st.y) * 0.4 * st.z), 1.2) * s));
-  c = mix(c, vec3f(0.05, 0.05, 0.05), cov((length(q - (hc + vec2f(1.4, -0.9))) - 0.6) * s));
-  c = mix(c, vec3f(0.95, 0.95, 0.95), cov((length(q - (hc + vec2f(1.6, -1.1))) - 0.2) * s) * 0.8);
-  return c;
-}
 // birds flying into the distance (or, for j = 3, coming out of it): seen from behind / the front, shrinking toward the horizon
 fn depthBird(col: vec3f, p: vec2f, t: f32, j: i32) -> vec3f {
   let fj: f32 = f32(j);
@@ -1949,7 +1952,7 @@ fn colD(q: vec2f, cx: f32, hw: f32, top: f32, ch: f32) -> f32 {
   return max(abs(q.x - cx) - w, max(-v, v - top - ch));
 }
 // a = (base x, base y, tilt rad (nose toward +x), flame 0..1); b = (scale, alpha, smoke, legs 0..1)
-fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f) -> vec3f {
+fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f, rl: f32) -> vec3f {
   let s = b.x;
   if (b.y < 0.01) { return col; }
   let rel = p - a.xy;
@@ -1966,7 +1969,7 @@ fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f) -> vec3f {
   if (fl > 0.02) {
     let gm = 1.0 - smoothstep(${PAD_Y}.0 + 5.0, ${PAD_Y}.0 + 10.0, p.y);
     for (var i = 0; i < 3; i = i + 1) {
-      let cx = (f32(i) - 1.0) * 11.5;
+      let cx = (f32(i) - 1.0) * 11.5 * cos(rl);
       let fk = fl * (0.88 + 0.2 * sin(tm * 55.0 + f32(i) * 2.1));
       let L = 8.0 + 62.0 * fk;
       let top = vec2f(cx, -2.0);
@@ -1989,8 +1992,11 @@ fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f) -> vec3f {
     }
   }
   // three cores: side boosters (white, nose cone) and the centre core (black interstage, second stage, fairing)
-  for (var i = 0; i < 3; i = i + 1) {
-    let cx = (f32(i) - 1.0) * 11.5;
+  // roll about the long axis: side boosters swing in depth (x = 11.5 cos rl), far one drawn first and slightly darker
+  for (var j = 0; j < 3; j = j + 1) {
+    let i = select(j, 2 - j, rl < 0.0);
+    let zd = (f32(i) - 1.0) * sin(rl);
+    let cx = (f32(i) - 1.0) * 11.5 * cos(rl);
     let isC = i == 1;
     let top = select(98.0, 134.0, isC);
     let ch = select(20.0, 30.0, isC);
@@ -2006,6 +2012,9 @@ fn rocketObj(col: vec3f, p: vec2f, a: vec4f, b: vec4f) -> vec3f {
     bc = bc * (1.0 - 0.35 * smoothstep(0.78, 1.0, abs(ux)));
     let pr: f32 = abs(fract(v / 18.0) - 0.5) * 18.0;
     bc = bc * (1.0 - 0.20 * (1.0 - smoothstep(0.25, 0.75, pr)) * step(8.0, v) * step(v, top));
+    let rs: f32 = sin(rl + 0.9 + f32(i) * 2.1);   // vertical conduit stripe that moves around the body as it rolls
+    bc = mix(bc, bc * 0.55, (1.0 - smoothstep(0.05, 0.14, abs(ux - rs))) * step(0.0, cos(rl + 0.9 + f32(i) * 2.1)) * step(8.0, v) * step(v, top - 4.0));
+    bc = bc * (1.0 + 0.08 * zd);
     let soot: f32 = (1.0 - smoothstep(4.0, 46.0, v)) * step(6.0, v) * (0.55 + 0.45 * noise2(vec2f(q.x * 0.45, v * 0.18)));
     bc = mix(bc, vec3f(0.27, 0.23, 0.20), soot * 0.45);
     bc = bc + vec3f(0.14, 0.14, 0.14) * exp(-(ux - 0.38) * (ux - 0.38) * 26.0) * step(6.0, v);
@@ -2484,8 +2493,6 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = mix(lc, vec3f(0.14, 0.30, 0.17), step(0.60, noise2(vec2f(x * 90.0 + t * 0.7, y * 160.0))) * 0.45);
       lc = lc * (0.90 + 0.18 * noise2(vec2f((x + t * 0.0077) * 220.0, y * 300.0)));
       col = mix(col, lc, m.x);
-      col = railway(col, p, t);   // double-track railway with two trains at the foot of the middle hills
-      cTr = col;
 
       m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, t * 0.035, 0.0);
       lc = mix(vec3f(0.30, 0.55, 0.20), vec3f(0.38, 0.62, 0.24), clamp(m.y / 0.04, 0.0, 1.0));
@@ -2493,6 +2500,8 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = mix(lc, vec3f(0.66, 0.64, 0.28), smoothstep(0.55, 0.72, fp) * 0.55);
       lc = mix(lc, vec3f(0.22, 0.46, 0.16), (1.0 - smoothstep(0.15, 0.30, fp)) * 0.5);
       col = mix(col, lc, m.x);
+      col = railway(col, p, t);   // elevated double-track viaduct (pillars stand in front of the near hills)
+      cTr = col;
     }
 
     // ---- meadow ----
@@ -2511,22 +2520,22 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
 
     // ---- grazing animals ----
     // positions and walk / run / dash / stop states come from the JS actor simulation (u.act)
-    { let aa = u.act[0]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 408.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, cowObj(cz.xyz, pt, 408.0 + az + lk * 5.60 * ((408.0 + az - 372.0) / 36.0), 0.80 * ((408.0 + az - 372.0) / 36.0), av.x, 0.0, ab), pt, 408.0 + az, lk), 408.0 + az); }
-    { let aa = u.act[1]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 402.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, cowObj(cz.xyz, pt, 402.0 + az + lk * 4.90 * ((402.0 + az - 372.0) / 36.0), 0.70 * ((402.0 + az - 372.0) / 36.0), av.x, 1.0, ab), pt, 402.0 + az, lk), 402.0 + az); }
-    { let aa = u.act[2]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 395.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 395.0 + az + lk * 2.08 * ((395.0 + az - 372.0) / 36.0), 0.65 * ((395.0 + az - 372.0) / 36.0), av.x, ab), pt, 395.0 + az, lk), 395.0 + az); }
-    { let aa = u.act[3]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 397.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 397.0 + az + lk * 1.92 * ((397.0 + az - 372.0) / 36.0), 0.60 * ((397.0 + az - 372.0) / 36.0), av.x, ab), pt, 397.0 + az, lk), 397.0 + az); }
-    { let aa = u.act[4]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 413.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 413.0 + az + lk * 2.40 * ((413.0 + az - 372.0) / 36.0), 0.75 * ((413.0 + az - 372.0) / 36.0), av.x, ab), pt, 413.0 + az, lk), 413.0 + az); }
+    { let aa = u.act[0]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); let gq = 408.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.8 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4f(3.5, 12.0, 10.0, 0.0), vec3f(0.93, 0.93, 0.91), vec3f(0.12, 0.12, 0.13)), gq); }
+    { let aa = u.act[1]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); let gq = 402.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.7 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4f(3.5, 12.0, 10.0, 0.0), vec3f(0.48, 0.30, 0.17), vec3f(0.93, 0.92, 0.88)), gq); }
+    { let aa = u.act[2]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); let gq = 395.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.65 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4f(2.8, 3.0, 11.0, 0.0), vec3f(0.93, 0.92, 0.88), vec3f(0.18, 0.15, 0.14)), gq); }
+    { let aa = u.act[3]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); let gq = 397.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.6 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4f(2.8, 3.0, 11.0, 0.0), vec3f(0.93, 0.92, 0.88), vec3f(0.18, 0.15, 0.14)), gq); }
+    { let aa = u.act[4]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); let gq = 413.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.75 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4f(2.8, 3.0, 11.0, 0.0), vec3f(0.93, 0.92, 0.88), vec3f(0.18, 0.15, 0.14)), gq); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    { let wc = wanC(aclk, 0.05); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 15.0, 0.05, 392.0); let wx = wanX(wc.x, 15.0, 0.05); let wv = wanV(wc.x, 15.0, 0.05); let pt = tiltP(p, vec2f(wx, 392.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 392.0 + wz + lk * 8.78 * ((392.0 + wz - 372.0) / 36.0), 0.66 * ((392.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.0, vec4f(15.0, 6.5, 14.0, 12.0), vec4f(3.4, 9.0, 1.0, 1.0 * (1.0 - lk)), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), pt, 392.0 + wz, lk), 392.0 + wz); }
-    { let wc = wanC(aclk, 0.30); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 11.0, 0.30, 396.0); let wx = wanX(wc.x, 11.0, 0.30); let wv = wanV(wc.x, 11.0, 0.30); let pt = tiltP(p, vec2f(wx, 396.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 396.0 + wz + lk * 7.90 * ((396.0 + wz - 372.0) / 36.0), 0.64 * ((396.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.5, vec4f(11.0, 4.8, 13.0, 10.0), vec4f(2.6, 3.0, 2.0, 1.0 * (1.0 - lk)), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), pt, 396.0 + wz, lk), 396.0 + wz); }
-    { let wc = wanC(aclk, 0.62); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 9.0, 0.62, 400.0); let wx = wanX(wc.x, 9.0, 0.62); let wv = wanV(wc.x, 9.0, 0.62); let pt = tiltP(p, vec2f(wx, 400.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 400.0 + wz + lk * 4.22 * ((400.0 + wz - 372.0) / 36.0), 0.74 * ((400.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, vec4f(8.5, 4.2, 6.0, 3.0), vec4f(2.4, 3.0, 3.0, 1.1 * (1.0 - lk)), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), pt, 400.0 + wz, lk), 400.0 + wz); }
-    { let wc = wanC(aclk, 0.78); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 12.0, 0.78, 403.0); let wx = wanX(wc.x, 12.0, 0.78); let wv = wanV(wc.x, 12.0, 0.78); let pt = tiltP(p, vec2f(wx, 403.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 403.0 + wz + lk * 6.08 * ((403.0 + wz - 372.0) / 36.0), 0.64 * ((403.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, vec4f(12.0, 5.4, 10.0, 7.0), vec4f(3.2, 7.0, 5.0, 1.0 * (1.0 - lk)), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), pt, 403.0 + wz, lk), 403.0 + wz); }
-    { let wc = wanC(aclk, 0.48); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 8.0, 0.48, 411.0); let wx = wanX(wc.x, 8.0, 0.48); let wv = wanV(wc.x, 8.0, 0.48); let pt = tiltP(p, vec2f(wx, 411.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 411.0 + wz + lk * 2.46 * ((411.0 + wz - 372.0) / 36.0), 0.74 * ((411.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 6.0, vec4f(9.5, 5.6, 3.5, 1.5), vec4f(3.3, 3.0, 4.0, 1.3 * (1.0 - lk)), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), pt, 411.0 + wz, lk), 411.0 + wz); }
-    { let wc = wanC(aclk, 0.90); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 10.0, 0.90, 414.0); let wx = wanX(wc.x, 10.0, 0.90); let wv = wanV(wc.x, 10.0, 0.90); let pt = tiltP(p, vec2f(wx, 414.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 414.0 + wz + lk * 8.25 * ((414.0 + wz - 372.0) / 36.0), 0.62 * ((414.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.0, vec4f(10.0, 6.2, 14.0, 15.0), vec4f(2.4, 3.0, 6.0, 0.9 * (1.0 - lk)), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), pt, 414.0 + wz, lk), 414.0 + wz); }
-    { let wc = wanC(aclk, 0.12); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 14.0, 0.12, 418.0); let wx = wanX(wc.x, 14.0, 0.12); let wv = wanV(wc.x, 14.0, 0.12); let pt = tiltP(p, vec2f(wx, 418.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 418.0 + wz + lk * 7.90 * ((418.0 + wz - 372.0) / 36.0), 0.64 * ((418.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.2, vec4f(13.5, 6.0, 13.0, 10.0), vec4f(3.2, 8.0, 7.0, 1.0 * (1.0 - lk)), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), pt, 418.0 + wz, lk), 418.0 + wz); }
-    { let wc = wanC(aclk, 0.55); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 22.0, 0.55, 421.0); let wx = wanX(wc.x, 22.0, 0.55); let wv = wanV(wc.x, 22.0, 0.55); let pt = tiltP(p, vec2f(wx, 421.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 421.0 + wz + lk * 4.33 * ((421.0 + wz - 372.0) / 36.0), 0.76 * ((421.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - lk)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), pt, 421.0 + wz, lk), 421.0 + wz); }
-    { let wc = wanC(aclk, 0.40); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 13.0, 0.40, 424.0); let wx = wanX(wc.x, 13.0, 0.40); let wv = wanV(wc.x, 13.0, 0.40); let pt = tiltP(p, vec2f(wx, 424.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 424.0 + wz + lk * 2.83 * ((424.0 + wz - 372.0) / 36.0), 0.85 * ((424.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - lk)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), pt, 424.0 + wz, lk), 424.0 + wz); }
-    { let wc = wanC(aclk, 0.85); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 6.0, 0.85, 426.0); let wx = wanX(wc.x, 6.0, 0.85); let wv = wanV(wc.x, 6.0, 0.85); let pt = tiltP(p, vec2f(wx, 426.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, henObj(cz.xyz, pt, 426.0 + wz + lk * 3.6 * ((426.0 + wz - 372.0) / 36.0), 0.90 * ((426.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, wc.x, vec3f(0.95, 0.93, 0.88)), pt, 426.0 + wz, lk), 426.0 + wz); }
+    { let wc = wanC(aclk, 0.05); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 15.0, 0.05, 392.0); let wx = wanX(wc.x, 15.0, 0.05); cz = zdraw(cz, ani3(cz.xyz, p, 392.0 + wz, 0.66 * ((392.0 + wz - 372.0) / 36.0), wanH(wc.x, 15.0, 0.05), wx, wc.x * 4.0, 1.0 * (1.0 - lk), vec4f(15.0, 6.5, 14.0 * (1.0 - 0.8 * lk), 12.0), vec4f(3.4, 9.0, 1.0, 0.0), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), 392.0 + wz); }
+    { let wc = wanC(aclk, 0.30); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 11.0, 0.30, 396.0); let wx = wanX(wc.x, 11.0, 0.30); cz = zdraw(cz, ani3(cz.xyz, p, 396.0 + wz, 0.64 * ((396.0 + wz - 372.0) / 36.0), wanH(wc.x, 11.0, 0.30), wx, wc.x * 4.5, 1.0 * (1.0 - lk), vec4f(11.0, 4.8, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4f(2.6, 3.0, 2.0, 0.0), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), 396.0 + wz); }
+    { let wc = wanC(aclk, 0.62); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 9.0, 0.62, 400.0); let wx = wanX(wc.x, 9.0, 0.62); cz = zdraw(cz, ani3(cz.xyz, p, 400.0 + wz, 0.74 * ((400.0 + wz - 372.0) / 36.0), wanH(wc.x, 9.0, 0.62), wx, wc.x * 5.0, 1.1 * (1.0 - lk), vec4f(8.5, 4.2, 6.0 * (1.0 - 0.8 * lk), 3.0), vec4f(2.4, 3.0, 3.0, 0.0), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), 400.0 + wz); }
+    { let wc = wanC(aclk, 0.78); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 12.0, 0.78, 403.0); let wx = wanX(wc.x, 12.0, 0.78); cz = zdraw(cz, ani3(cz.xyz, p, 403.0 + wz, 0.64 * ((403.0 + wz - 372.0) / 36.0), wanH(wc.x, 12.0, 0.78), wx, wc.x * 5.0, 1.0 * (1.0 - lk), vec4f(12.0, 5.4, 10.0 * (1.0 - 0.8 * lk), 7.0), vec4f(3.2, 7.0, 5.0, 0.0), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), 403.0 + wz); }
+    { let wc = wanC(aclk, 0.48); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 8.0, 0.48, 411.0); let wx = wanX(wc.x, 8.0, 0.48); cz = zdraw(cz, ani3(cz.xyz, p, 411.0 + wz, 0.74 * ((411.0 + wz - 372.0) / 36.0), wanH(wc.x, 8.0, 0.48), wx, wc.x * 6.0, 1.3 * (1.0 - lk), vec4f(9.5, 5.6, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4f(3.3, 3.0, 4.0, 0.0), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), 411.0 + wz); }
+    { let wc = wanC(aclk, 0.90); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 10.0, 0.90, 414.0); let wx = wanX(wc.x, 10.0, 0.90); cz = zdraw(cz, ani3(cz.xyz, p, 414.0 + wz, 0.62 * ((414.0 + wz - 372.0) / 36.0), wanH(wc.x, 10.0, 0.90), wx, wc.x * 4.0, 0.9 * (1.0 - lk), vec4f(10.0, 6.2, 14.0 * (1.0 - 0.8 * lk), 15.0), vec4f(2.4, 3.0, 6.0, 0.0), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), 414.0 + wz); }
+    { let wc = wanC(aclk, 0.12); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 14.0, 0.12, 418.0); let wx = wanX(wc.x, 14.0, 0.12); cz = zdraw(cz, ani3(cz.xyz, p, 418.0 + wz, 0.64 * ((418.0 + wz - 372.0) / 36.0), wanH(wc.x, 14.0, 0.12), wx, wc.x * 4.2, 1.0 * (1.0 - lk), vec4f(13.5, 6.0, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4f(3.2, 8.0, 7.0, 0.0), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), 418.0 + wz); }
+    { let wc = wanC(aclk, 0.55); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 22.0, 0.55, 421.0); let wx = wanX(wc.x, 22.0, 0.55); cz = zdraw(cz, ani3(cz.xyz, p, 421.0 + wz, 0.76 * ((421.0 + wz - 372.0) / 36.0), wanH(wc.x, 22.0, 0.55), wx, wc.x * 7.0, 1.6 * (1.0 - lk), vec4f(8.5, 3.6, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4f(2.3, 10.0, 8.0, 0.0), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), 421.0 + wz); }
+    { let wc = wanC(aclk, 0.40); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 13.0, 0.40, 424.0); let wx = wanX(wc.x, 13.0, 0.40); cz = zdraw(cz, ani3(cz.xyz, p, 424.0 + wz, 0.85 * ((424.0 + wz - 372.0) / 36.0), wanH(wc.x, 13.0, 0.40), wx, wc.x * 8.0, 1.0 * (1.0 - lk), vec4f(4.8, 3.0, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4f(1.9, 1.5, 9.0, 0.0), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), 424.0 + wz); }
+    { let wc = wanC(aclk, 0.85); let lk = max(slp, wc.y); let wz = wanZ(wc.x, 6.0, 0.85, 426.0); let wx = wanX(wc.x, 6.0, 0.85); cz = zdraw(cz, hen3(cz.xyz, p, 426.0 + wz, 0.90 * ((426.0 + wz - 372.0) / 36.0), wanH(wc.x, 6.0, 0.85), wx, wc.x * 5.0, wc.x, vec3f(0.95, 0.93, 0.88), lk), 426.0 + wz); }
     col = cz.xyz;
     col = campfire(col, p, t, u.night);   // night only: bonfire, dancers, ring of torches on the back meadow
     col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0, t + 2.6);
@@ -2593,11 +2602,11 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     }
     // ---- launch pad + Falcon Heavy (left side), arms in front of the rocket, ground smoke over its base ----
     col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
-    col = rocketObj(col, p, u.act[16], u.act[17]);
+    col = rocketObj(col, p, u.act[16], u.act[17], u.act[18].y);
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
     col = padSmoke(col, p, ${PAD_X}.0, ${PAD_Y}.0 + 8.0, u.act[17].z, t);
     col = lawnScene(col, p, aux.y, aux.z, u.act[27].x);
-    { let aa = u.act[10]; let lk = max(slp, max(-aa.z, 0.0)); let ab = vec4f(aa.xy, max(aa.z, 0.0), aa.w); let az = actZ(aa.w); let av = actV(aa.w); let pt = tiltP(p, vec2f(aa.x, 530.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, dogObj(col, pt, 530.0 + az + lk * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, ab, t), pt, 530.0 + az, lk); }
+    { let aa = u.act[10]; let lk = max(slp, max(-aa.z, 0.0)); let az = actZ(aa.w); col = ani3(col, p, 530.0 + az, 1.0 + 0.016 * az, actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4f(9.0, 4.0, 7.0 * (1.0 - 0.8 * lk), 3.0), vec4f(3.0, 7.0, 12.0, 0.0), vec3f(0.66, 0.42, 0.18), vec3f(0.35, 0.22, 0.12)); }
 
     // ---- birds: a flapping V-formation up high + a few far-away ones (they roost at night) ----
     let cBird: vec3f = col;
@@ -2822,6 +2831,264 @@ float lane(float t, float speed, float ph, float dir) {
   float f = (fract((((t * speed) / 960.0) + ph)) * 960.0);
   return ((dir > 0.0) ? (f - 80.0) : (880.0 - f));
 }
+// ================= 3D animals: parts are placed in body space (f forward, w toward the animal's left, u up) and projected =================
+// heading hd: cos = screen +x, sin = away from the viewer; ground depth is foreshortened by 0.3 (same as the meadow)
+vec2 aP(float f, float w, float u, vec2 cs) {
+  return vec2(f * cs.x - w * cs.y, -0.3 * (f * cs.y + w * cs.x) - u);
+}
+// depth of a body-space point (> 0 = farther than the body centre)
+float aD(float f, float w, vec2 cs) {
+  return f * cs.y + w * cs.x;
+}
+// round, top-lit capsule part
+vec3 aPart(vec3 c, vec2 q, vec2 a, vec2 b, float r, float s, vec3 k) {
+  vec2 pa = q - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+  vec2 dv = pa - ba * h;
+  vec2 n = dv / max(r, 0.01);
+  float lt = clamp(0.92 - 0.24 * n.y - 0.08 * n.x - 0.14 * dot(n, n), 0.45, 1.15);
+  return mix(c, k * lt, cov((length(dv) - r) * s));
+}
+// quadruped. g1 = (half body length, body radius, leg length, neck length), g2 = (head radius, tail length, style, -)
+// styles: 1 horse, 2 deer, 3 goat, 4 pig, 5 donkey, 6 llama, 7 zebra, 8 fox, 9 rabbit, 10 cow, 11 sheep, 12 dog
+vec3 ani3(vec3 col, vec2 p, float gy, float s, float hd, float x, float wph, float amp, vec4 g1, vec4 g2, vec3 coat, vec3 acc) {
+  vec3 c = col;
+  float bl = g1.x;
+  float bh = g1.y;
+  float lg = g1.z;
+  float nk = g1.w;
+  float hr = g2.x;
+  float tl = g2.y;
+  int sty = int(g2.z + 0.5);
+  vec2 q0 = vec2(p.x - x, p.y - gy) / s;
+  float ext = bl + nk + hr * 3.0 + 10.0;
+  if (abs(q0.x) > ext || q0.y > ext * 0.3 + 3.0 || q0.y < -(lg + bh * 2.0 + nk + hr * 4.0 + 10.0) - ext * 0.3) { return c; }
+  vec2 cs = vec2(cos(hd), sin(hd));
+  float hop = 0.0;
+  if (sty == 9) { hop = abs(sin(wph * 0.5)) * 7.0 * min(1.0, amp); }
+  vec2 q = vec2(q0.x, q0.y + hop);
+  // ground shadow: ellipse along the body direction
+  vec2 sr = vec2(bl * abs(cs.x) + bh * 1.3, (bl * abs(cs.y) + bh * 1.3) * 0.3 + 1.2);
+  c = mix(c, c * 0.55, cov((length(q0 / sr) - 1.0) * min(sr.x, sr.y) * s) * 0.6);
+  float by = lg + bh;
+  float sw = sin(wph) * amp;
+  vec3 lcol = coat;
+  if (sty == 11) { lcol = acc; }
+  vec3 hcol = coat;
+  if (sty == 11) { hcol = acc; }
+  // neck / head anchor points (body space)
+  float nbF = bl * 0.72;
+  float nbU = by + bh * 0.35;
+  float ntF = nbF + nk * 0.5;
+  float ntU = nbU + nk * 0.87;
+  float hF = ntF + hr * 0.5;
+  float hU = ntU - hr * 0.1;
+  float tbF = -bl * 0.95;
+  float tbU = by + bh * 0.5;
+  // draw far-to-near: 0 far legs, 1 far end (head or tail), 2 body, 3 near legs, 4 near end
+  for (int stg = 0; stg < 5; stg = stg + 1) {
+    if (stg == 0 || stg == 3) {
+      for (int i = 0; i < 4; i = i + 1) {
+        float lf = bl * 0.62;
+        if (i >= 2) { lf = -bl * 0.62; }
+        float lw = bh * 0.5;
+        if ((i % 2) == 1) { lw = -bh * 0.5; }
+        float dp = aD(lf, lw, cs);
+        if ((stg == 0 && dp > 0.0) || (stg == 3 && dp <= 0.0)) {
+          float sg = 1.0 - 2.0 * float((i + i / 2) % 2);
+          float swg = sw * sg * lg * 0.25;
+          float lift = max(0.0, sg * cos(wph)) * lg * 0.15 * min(amp, 1.0);
+          if (sty == 9) { swg = 0.0; lift = 0.0; }
+          float kd = bh * 0.25;
+          if (i >= 2) { kd = -bh * 0.35; }
+          float shd = 0.92;
+          if (stg == 0) { shd = 0.70; }
+          float r0 = bh * 0.30 + 0.55;
+          if (sty == 11) { r0 = 1.15; }
+          vec2 lt = aP(lf, lw, by - bh * 0.2, cs);
+          vec2 lk = aP(lf + swg * 0.5 + kd, lw, lg * 0.5 + lift, cs);
+          vec2 lb = aP(lf + swg, lw, lift, cs);
+          c = aPart(c, q, lt, lk, r0, s, lcol * shd);
+          c = aPart(c, q, lk, lb, r0 * 0.66, s, lcol * shd);
+          if (sty != 8 && sty != 9 && sty != 12) {
+            c = aPart(c, q, lb, aP(lf + swg, lw, lift + 1.0, cs), r0 * 0.72, s, vec3(0.12, 0.10, 0.09));
+          }
+        }
+      }
+    } else if (stg == 2) {
+      // body with coat patterns in body-local coordinates
+      vec2 ra = aP(-bl * 0.78, 0.0, by, cs);
+      vec2 fa = aP(bl * 0.78, 0.0, by, cs);
+      vec2 pa = q - ra;
+      vec2 ba = fa - ra;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+      vec2 dv = pa - ba * h;
+      float br = bh;
+      if (sty == 11) { br = bh + 0.8 * noise2(q * 1.1); }
+      vec2 n = dv / br;
+      vec3 bc = coat * (0.90 + 0.16 * noise2(q * 0.8));
+      if (sty == 7) { bc = mix(bc, acc, step(0.0, sin(h * bl * 2.4 + n.y * 2.2)) * 0.85); }
+      if (sty == 10) { bc = mix(bc, acc, step(0.60, noise2(vec2(h * 4.5 + 2.3, n.y * 2.7 + n.x * 1.2 + 4.0)))); }
+      if (sty == 11) { bc = coat * (0.82 + 0.26 * noise2(q * 1.7)); }
+      if (sty == 4) { bc = coat; }
+      float lt = clamp(0.92 - 0.24 * n.y - 0.08 * n.x - 0.14 * dot(n, n), 0.45, 1.15);
+      c = mix(c, bc * lt, cov((length(dv) - br) * s));
+    } else {
+      bool headStage = (stg == 1 && cs.y > 0.0) || (stg == 4 && cs.y <= 0.0);
+      if (headStage) {
+        // horse / zebra mane on the back of the neck, then neck, ears, head, muzzle, eyes, horns
+        if (nk > 0.5) {
+          c = aPart(c, q, aP(nbF, 0.0, nbU, cs), aP(ntF, 0.0, ntU, cs), bh * 0.45 + 0.6, s, hcol * 0.95);
+          if (sty == 1 || sty == 7) {
+            c = aPart(c, q, aP(nbF - 1.4, 0.0, nbU + 0.8, cs), aP(ntF - 1.2, 0.0, ntU + 0.4, cs), 1.0, s, acc);
+          }
+        }
+        float earL = hr * 1.0;
+        if (sty == 2) { earL = hr * 1.5; } else if (sty == 5) { earL = hr * 2.6; } else if (sty == 6) { earL = hr * 1.7; } else if (sty == 8) { earL = hr * 1.4; } else if (sty == 9) { earL = hr * 3.3; } else if (sty == 4) { earL = hr * 0.8; } else if (sty == 11) { earL = hr * 0.9; }
+        vec3 ecol = hcol * 0.85;
+        if (sty == 8) { ecol = acc; }
+        for (int e = 0; e < 3; e = e + 1) {
+          // e 0: far-side ear, 1: head, 2: near-side ear
+          if (e == 1) {
+            c = aPart(c, q, aP(hF, 0.0, hU, cs), aP(hF, 0.0, hU, cs), hr, s, hcol);
+            vec3 mz = hcol * 1.05;
+            float mzR = hr * 0.6;
+            float mzL = hr * 1.4;
+            if (sty == 4) { mz = acc; mzR = hr * 0.75; mzL = hr * 1.0; }
+            if (sty == 5) { mz = vec3(0.88, 0.84, 0.78); }
+            if (sty == 10) { mz = vec3(0.86, 0.68, 0.64); mzL = hr * 1.1; mzR = hr * 0.72; }
+            if (sty == 12) { mz = coat * 0.75; }
+            c = aPart(c, q, aP(hF, 0.0, hU, cs), aP(hF + mzL, 0.0, hU - hr * 0.5, cs), mzR, s, mz);
+            for (int k = 0; k < 2; k = k + 1) {
+              float ew = hr * 0.58 * (1.0 - 2.0 * float(k));
+              if (aD(hr * 0.35, ew, cs) < hr * 0.15) {
+                c = mix(c, vec3(0.05, 0.05, 0.06), cov((length(q - aP(hF + hr * 0.35, ew, hU + hr * 0.3, cs)) - max(0.45, hr * 0.17)) * s));
+              }
+            }
+          } else {
+            float ew = hr * 0.55;
+            if (aD(0.0, ew, cs) > 0.0) { ew = -ew; }
+            if (e == 0) { ew = -ew; }
+            vec2 eb = aP(hF - hr * 0.25, ew, hU + hr * 0.7, cs);
+            if (sty != 3) {
+              float tlt = -0.15 * hr;
+              if (sty == 9) { tlt = -0.9 * hr; }
+              float eu = earL;
+              if (sty == 10 || sty == 12 || sty == 11) { eu = earL * 0.3; }
+              c = aPart(c, q, eb, aP(hF - hr * 0.25 + tlt, ew * 1.5, hU + hr * 0.7 + eu, cs), max(0.5, hr * 0.28), s, ecol);
+            }
+            if (sty == 2) {
+              vec2 a0 = aP(hF - hr * 0.1, ew * 0.7, hU + hr * 0.9, cs);
+              vec2 a1 = aP(hF - hr * 0.9, ew * 1.2, hU + hr * 3.4, cs);
+              c = aPart(c, q, a0, a1, 0.55, s, acc);
+              c = aPart(c, q, aP(hF - hr * 0.5, ew * 0.95, hU + hr * 2.2, cs), aP(hF + hr * 0.4, ew * 1.1, hU + hr * 3.0, cs), 0.45, s, acc);
+              c = aPart(c, q, aP(hF - hr * 0.8, ew * 1.15, hU + hr * 3.1, cs), aP(hF - hr * 1.8, ew * 1.4, hU + hr * 3.8, cs), 0.40, s, acc);
+            }
+            if (sty == 3) {
+              vec2 b0 = aP(hF - hr * 0.2, ew * 0.6, hU + hr * 0.8, cs);
+              vec2 b1 = aP(hF - hr * 1.1, ew * 0.8, hU + hr * 2.4, cs);
+              c = aPart(c, q, b0, b1, 0.6, s, acc);
+              c = aPart(c, q, b1, aP(hF - hr * 2.0, ew * 0.9, hU + hr * 2.7, cs), 0.5, s, acc);
+            }
+            if (sty == 10) {
+              c = aPart(c, q, aP(hF - hr * 0.1, ew * 0.6, hU + hr * 0.8, cs), aP(hF - hr * 0.1, ew * 1.3, hU + hr * 1.6, cs), 0.5, s, vec3(0.90, 0.86, 0.74));
+            }
+          }
+        }
+        if (sty == 3) {
+          c = aPart(c, q, aP(hF + hr * 0.8, 0.0, hU - hr * 0.6, cs), aP(hF + hr * 0.6, 0.0, hU - hr * 1.9, cs), 0.5, s, vec3(0.90, 0.88, 0.82));
+        }
+      } else if (stg == 1 || stg == 4) {
+        // tail
+        if (sty == 1 || sty == 7 || sty == 5) {
+          vec3 tc = acc;
+          if (sty == 5) { tc = coat * 0.7; }
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.5, 0.0, tbU - tl * 0.9, cs), 1.1, s, tc);
+        } else if (sty == 8) {
+          vec2 te = aP(tbF - tl, 0.0, tbU - tl * 0.25, cs);
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), te, 2.3, s, coat * 1.05);
+          c = aPart(c, q, te, te, 2.4, s, vec3(0.98, 0.98, 0.98));
+        } else if (sty == 9) {
+          c = aPart(c, q, aP(tbF - 0.6, 0.0, tbU, cs), aP(tbF - 0.6, 0.0, tbU, cs), 1.7, s, acc);
+        } else if (sty == 4) {
+          c = mix(c, acc, cov((abs(length(q - aP(tbF - 1.6, 0.0, tbU + 1.0, cs)) - 1.3) - 0.35) * s));
+        } else if (sty == 12) {
+          float wg = sin(wph * 2.0) * 0.35;
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - tl * 0.55, wg * tl, tbU + tl * 0.8, cs), 0.9, s, coat);
+        } else if (sty == 10) {
+          vec2 te = aP(tbF - 1.0, 0.0, tbU - tl, cs);
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), te, 0.6, s, coat * 0.9);
+          c = aPart(c, q, te, te, 1.1, s, acc);
+        } else if (sty == 11) {
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.2, 0.0, tbU - tl, cs), 1.5, s, coat * 0.9);
+        } else {
+          vec3 tc2 = coat * 0.85;
+          if (sty == 2) { tc2 = vec3(0.95, 0.93, 0.88); }
+          c = aPart(c, q, aP(tbF, 0.0, tbU, cs), aP(tbF - 1.6, 0.0, tbU - tl * 0.8, cs), 0.9, s, tc2);
+        }
+      }
+    }
+  }
+  return c;
+}
+// 3D hen (biped): legs, tail feathers, round body, near-side wing, neck + pecking head
+vec3 hen3(vec3 col, vec2 p, float gy, float s, float hd, float x, float wph, float t, vec3 fe, float lkA) {
+  vec3 c = col;
+  vec2 q = vec2(p.x - x, p.y - gy) / s;
+  if (abs(q.x) > 18.0 || q.y > 6.0 || q.y < -26.0) { return c; }
+  vec2 cs = vec2(cos(hd), sin(hd));
+  vec2 sr = vec2(5.0 * abs(cs.x) + 4.0, (5.0 * abs(cs.y) + 4.0) * 0.3 + 1.0);
+  c = mix(c, c * 0.55, cov((length(q / sr) - 1.0) * min(sr.x, sr.y) * s) * 0.6);
+  float pk = max(0.0, sin(t * 2.6 + x * 0.05)) * (1.0 - lkA);
+  float sw = sin(wph);
+  float lh = 6.0 * (1.0 - 0.85 * lkA);
+  vec3 lc = vec3(0.85, 0.65, 0.18);
+  float hpF = 5.5 + pk * 2.5;
+  float hpU = lh + 11.5 - pk * 9.0;
+  float nw = 3.2;
+  if (aD(0.0, nw, cs) > 0.0) { nw = -nw; }
+  for (int stg = 0; stg < 4; stg = stg + 1) {
+    if (stg == 0) {
+      c = aPart(c, q, aP(0.0, 1.2, lh, cs), aP(sw * 2.0, 1.2, 0.3, cs), 0.5, s, lc * 0.85);
+      c = aPart(c, q, aP(0.0, -1.2, lh, cs), aP(-sw * 2.0, -1.2, 0.3, cs), 0.5, s, lc);
+    }
+    bool headNow = (stg == 1 && cs.y > 0.0) || (stg == 3 && cs.y <= 0.0);
+    bool tailNow = (stg == 1 && cs.y <= 0.0) || (stg == 3 && cs.y > 0.0);
+    if (tailNow) {
+      c = aPart(c, q, aP(-4.5, 0.0, lh + 5.0, cs), aP(-8.5, 0.0, lh + 10.5, cs), 1.6, s, fe * 0.8);
+    }
+    if (headNow) {
+      c = aPart(c, q, aP(3.5, 0.0, lh + 6.0, cs), aP(hpF, 0.0, hpU, cs), 1.5, s, fe);
+      c = aPart(c, q, aP(hpF, 0.0, hpU, cs), aP(hpF, 0.0, hpU, cs), 2.2, s, fe);
+      c = aPart(c, q, aP(hpF + 1.5, 0.0, hpU - 0.3, cs), aP(hpF + 3.8, 0.0, hpU - 0.7, cs), 0.7, s, vec3(0.95, 0.55, 0.10));
+      c = aPart(c, q, aP(hpF + 0.2, 0.0, hpU + 2.2, cs), aP(hpF + 0.2, 0.0, hpU + 2.2, cs), 1.3, s, vec3(0.85, 0.10, 0.10));
+      c = aPart(c, q, aP(hpF + 1.4, 0.0, hpU - 1.8, cs), aP(hpF + 1.4, 0.0, hpU - 1.8, cs), 0.8, s, vec3(0.85, 0.10, 0.10));
+      for (int k = 0; k < 2; k = k + 1) {
+        float ew = 1.3 * (1.0 - 2.0 * float(k));
+        if (aD(0.8, ew, cs) < 0.3) {
+          c = mix(c, vec3(0.05, 0.05, 0.05), cov((length(q - aP(hpF + 0.8, ew, hpU + 0.4, cs)) - 0.45) * s));
+        }
+      }
+    }
+    if (stg == 2) {
+      c = aPart(c, q, aP(-2.0, 0.0, lh + 3.5, cs), aP(1.5, 0.0, lh + 3.8, cs), 5.6, s, fe);
+      c = aPart(c, q, aP(-3.0, nw, lh + 3.5, cs), aP(2.0, nw, lh + 4.8, cs), 1.5, s, fe * 0.78);
+    }
+  }
+  return c;
+}
+// heading of a wandering meadow animal from its velocity (x speed, depth speed; far = +)
+float wanH(float t, float v, float ph) {
+  float a = t * v / 360.0 + ph * 6.2832;
+  float dx = (360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) / 360.0;
+  float dz = 22.0 * cos(t * v / 230.0 + ph * 11.0) / 230.0;
+  return atan(-dz / 0.3, dx);
+}
+// heading of a JS actor animal, unpacked from act.w
+float actH(float w) {
+  return (floor(w / 1000.0) - 1.0) / 100.0;
+}
 float wanX(float t, float v, float ph) {
   float a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
@@ -2840,33 +3107,11 @@ vec2 wanC(float t, float ph) {
 float wanZ(float t, float v, float ph, float g) {
   return 402.0 - g + 22.0 * sin(t * v / 230.0 + ph * 11.0);
 }
-vec3 turnV(float ch, float sz) {
-  float ac = abs(ch);
-  float fc = step(0.0, ch) * 2.0 - 1.0;
-  float tl = clamp(fc * atan(sz / max(ac, 0.05)), -0.32, 0.32) * smoothstep(0.1, 0.4, ac);
-  return vec3(fc, tl, 0.2 + 0.8 * sqrt(ac));
-}
-vec3 wanV(float t, float v, float ph) {
-  float a = t * v / 360.0 + ph * 6.2832;
-  float dx = (360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) / 360.0;
-  float dz = 22.0 * cos(t * v / 230.0 + ph * 11.0) / 230.0;
-  return turnV(dx / sqrt(dx * dx + dz * dz / 0.09 + 0.003), dz / 0.3);
-}
 float actZ(float w) { return w - 1000.0 * floor(w / 1000.0) - 50.0; }
-vec3 actV(float w) {
-  float hd = (floor(w / 1000.0) - 1.0) / 100.0;
-  return turnV(cos(hd), -0.3 * sin(hd));
-}
 vec4 zdraw(vec4 cz, vec3 nw, float g) {
   float ok = step(cz.w, g);
   float ch = step(0.004, dot(abs(nw - cz.xyz), vec3(1.0)));
   return vec4(mix(cz.xyz, nw, ok), mix(cz.w, g, ok * ch));
-}
-vec2 tiltP(vec2 p, vec2 pv, float ang, float k) {
-  vec2 d = p - pv;
-  float c = cos(ang);
-  float sn = sin(ang);
-  return pv + vec2((c * d.x + sn * d.y) / k, c * d.y - sn * d.x);
 }
 float smin(float a, float b, float k) {
   float h = clamp((0.5 + ((0.5 * ((b - a))) / k)), 0.0, 1.0);
@@ -3345,137 +3590,6 @@ vec3 birdSp(vec3 col, vec2 p, float bx, float by, float s, float dir, float ph, 
 
 // ================= back-meadow animals: generic quadruped. g1 = (body half-length, body half-height, leg length, neck length),
 // g2 = (head radius, tail length, style, leg swing). style: 1 horse 2 deer 3 goat 4 pig 5 donkey 6 llama 7 zebra 8 fox 9 rabbit =================
-vec3 quadObj(vec3 col, vec2 p, float gy, float s, float dir, float x, float wph, vec4 g1, vec4 g2, vec3 coat, vec3 acc) {
-  vec3 c = col;
-  float bl = g1.x;
-  float bh = g1.y;
-  float lg = g1.z;
-  float nk = g1.w;
-  float hr = g2.x;
-  float tl = g2.y;
-  int sty = int(g2.z + 0.5);
-  float amp = g2.w;
-  vec2 q0 = vec2((p.x - x) * dir, p.y - gy) / s;
-  float top = lg + bh * 2.0 + nk + hr * 3.0 + 8.0;
-  if (abs(q0.x) > bl + nk + hr * 3.0 + 14.0 || q0.y > 3.0 || q0.y < -top) { return c; }
-  float hop = 0.0;
-  if (sty == 9) { hop = abs(sin(wph * 0.5)) * 7.0 * min(1.0, amp); }
-  vec2 q = vec2(q0.x, q0.y + hop);
-  float sw = sin(wph) * amp;
-  c = groundShadow(c, q0, 0.0, bl * 1.1, s, 0.6);
-  float by = -lg - bh;
-  for (int i = 0; i < 4; i = i + 1) {
-    float v = float(i) - 1.5;
-    float lx = bl * (0.3 * v + 0.27 * sign(v));
-    float sg = 1.0 - 2.0 * float(i % 2);
-    float swing = sw * sg * lg * 0.22;
-    float lift = max(0.0, sg * cos(wph)) * lg * 0.16 * min(amp, 1.0);
-    if (sty == 9) { swing = 0.0; lift = 0.0; }
-    float kd = bh * 0.22;
-    if (lx < 0.0) { kd = -bh * 0.30; }
-    float hoof = 1.0;
-    if (sty == 8 || sty == 9) { hoof = 0.0; }
-    vec3 hcol = vec3(0.12, 0.10, 0.09);
-    if (sty == 4) { hcol = coat * 0.55; }
-    float shd = 0.80;
-    if ((i % 2) == 1) { shd = 0.64; }
-    float r0 = bh * 0.30 + 0.55;
-    c = legJ(c, q, s, vec2(lx, by + bh * 0.3), vec2(lx + swing, -0.3 - lift), r0, r0 * 0.62, kd, coat * shd, hcol, hoof);
-  }
-  vec3 bcol = coat * (0.80 + 0.25 * clamp((by - q.y + bh) / (bh * 2.0), 0.0, 1.0));
-  if (sty == 7) {
-    float st1 = step(0.0, sin(q.x * 1.25 + q.y * 0.7));
-    bcol = mix(bcol, acc, st1 * 0.85);
-  }
-  vec2 nb = vec2(bl * 0.78, by - bh * 0.7);
-  vec2 nt = nb + vec2(0.5, -0.87) * nk;
-  vec2 hc = nt + vec2(hr * 0.5, -hr * 0.1);
-  if (nk > 0.5) {
-    c = mix(c, coat * 0.95, cov(sdSeg(q, nb, nt, bh * 0.5 + 0.6) * s));
-    if (sty == 1 || sty == 7) {
-      c = mix(c, acc, cov(sdSeg(q, nb + vec2(-1.4, -0.6), nt + vec2(-1.4, -0.3), 1.0) * s));
-    }
-  }
-  float bd = sdRBox(q, vec2(0.0, by), vec2(bl, bh), bh * 0.8);
-  bd = smin(bd, length((q - vec2(bl * 0.55, by - bh * 0.15)) * vec2(0.8, 1.0)) - bh * 1.05, bh * 0.6);
-  bd = smin(bd, length((q - vec2(-bl * 0.62, by - bh * 0.1)) * vec2(0.85, 1.0)) - bh * 1.02, bh * 0.6);
-  float fz = 0.16;
-  if (sty == 4) { fz = 0.04; }
-  bcol = bcol * (1.0 - fz * 0.6 + fz * noise2(q * 0.8)) * (1.0 - 0.22 * sstep(by + bh * 0.2, by + bh * 1.1, q.y));
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, coat, cov((length(q - hc) - hr) * s));
-  vec3 mz = coat * 1.05;
-  float mzR = hr * 0.6;
-  float mzL = hr * 1.4;
-  if (sty == 4) { mz = acc; mzR = hr * 0.75; mzL = hr * 1.0; }
-  if (sty == 5) { mz = vec3(0.88, 0.84, 0.78); }
-  c = mix(c, mz, cov(sdSeg(q, hc, hc + vec2(mzL, hr * 0.5), mzR) * s));
-  c = mix(c, vec3(0.05, 0.05, 0.06), cov((length(q - (hc + vec2(hr * 0.35, -hr * 0.3))) - max(0.5, hr * 0.18)) * s));
-  c = mix(c, vec3(0.95, 0.95, 0.95), cov((length(q - (hc + vec2(hr * 0.42, -hr * 0.38))) - max(0.18, hr * 0.06)) * s) * 0.8);
-  float earL = hr * 1.0;
-  if (sty == 2) { earL = hr * 1.5; } else if (sty == 5) { earL = hr * 2.6; } else if (sty == 6) { earL = hr * 1.7; } else if (sty == 8) { earL = hr * 1.4; } else if (sty == 9) { earL = hr * 3.3; } else if (sty == 4) { earL = hr * 0.8; }
-  float tilt = -0.15 * hr;
-  if (sty == 9) { tilt = -0.9 * hr; }
-  vec2 eb = hc + vec2(-hr * 0.25, -hr * 0.8);
-  vec3 ecol = coat * 0.85;
-  if (sty == 8) { ecol = acc; }
-  if (sty != 3) {
-    c = mix(c, ecol, cov(sdSeg(q, eb, eb + vec2(tilt, -earL), max(0.5, hr * 0.28)) * s));
-  }
-  if (sty == 2) {
-    vec2 ab = hc + vec2(-hr * 0.1, -hr * 0.9);
-    c = mix(c, acc, cov(sdSeg(q, ab, ab + vec2(-hr * 0.8, -hr * 2.6), 0.55) * s));
-    c = mix(c, acc, cov(sdSeg(q, ab + vec2(-hr * 0.4, -hr * 1.3), ab + vec2(hr * 0.5, -hr * 2.2), 0.45) * s));
-    c = mix(c, acc, cov(sdSeg(q, ab + vec2(-hr * 0.7, -hr * 2.2), ab + vec2(-hr * 1.7, -hr * 2.9), 0.4) * s));
-  }
-  if (sty == 3) {
-    vec2 hb = hc + vec2(-hr * 0.2, -hr * 0.8);
-    c = mix(c, acc, cov(sdSeg(q, hb, hb + vec2(-hr * 0.9, -hr * 1.6), 0.6) * s));
-    c = mix(c, acc, cov(sdSeg(q, hb + vec2(-hr * 0.9, -hr * 1.6), hb + vec2(-hr * 1.8, -hr * 1.9), 0.5) * s));
-    c = mix(c, vec3(0.90, 0.88, 0.82), cov(sdSeg(q, hc + vec2(hr * 0.8, hr * 0.6), hc + vec2(hr * 0.6, hr * 1.9), 0.5) * s));
-  }
-  vec2 tb = vec2(-bl * 0.95, by - bh * 0.5);
-  if (sty == 1 || sty == 7 || sty == 5) {
-    vec3 tc = acc;
-    if (sty == 5) { tc = coat * 0.7; }
-    c = mix(c, tc, cov(sdSeg(q, tb, tb + vec2(-1.5, tl * 0.9), 1.1) * s));
-  } else if (sty == 8) {
-    vec2 te = tb + vec2(-tl, tl * 0.25);
-    c = mix(c, coat * 1.05, cov(sdSeg(q, tb, te, 2.3) * s));
-    c = mix(c, vec3(0.98, 0.98, 0.98), cov((length(q - te) - 2.4) * s));
-  } else if (sty == 9) {
-    c = mix(c, acc, cov((length(q - (tb + vec2(-0.6, 0.0))) - 1.7) * s));
-  } else if (sty == 4) {
-    c = mix(c, acc, cov((abs(length(q - (tb + vec2(-1.6, -1.0))) - 1.3) - 0.35) * s));
-  } else {
-    vec3 tc2 = coat * 0.85;
-    if (sty == 2) { tc2 = vec3(0.95, 0.93, 0.88); }
-    c = mix(c, tc2, cov(sdSeg(q, tb, tb + vec2(-1.6, -tl * 0.8), 0.9) * s));
-  }
-  return c;
-}
-vec3 henObj(vec3 col, vec2 p, float gy, float s, float dir, float x, float wph, float t, vec3 fe) {
-  vec3 c = col;
-  vec2 q = vec2((p.x - x) * dir, p.y - gy) / s;
-  if (abs(q.x) > 18.0 || q.y > 3.0 || q.y < -24.0) { return c; }
-  c = groundShadow(c, q, 0.0, 6.0, s, 0.6);
-  float pk = max(0.0, sin(t * 2.6 + x * 0.05));
-  float sw = sin(wph);
-  vec3 lc = vec3(0.85, 0.65, 0.18);
-  c = mix(c, lc, cov(sdSeg(q, vec2(0.5, -6.0), vec2(0.5 + sw * 2.0, -0.3), 0.5) * s));
-  c = mix(c, lc, cov(sdSeg(q, vec2(-0.5, -6.0), vec2(-0.5 - sw * 2.0, -0.3), 0.5) * s));
-  c = mix(c, fe * 0.8, cov(sdSeg(q, vec2(-4.5, -11.0), vec2(-8.5, -16.5), 1.6) * s));
-  c = mix(c, fe, cov((length((q - vec2(0.0, -9.5)) * vec2(1.0, 1.15)) - 6.0) * s));
-  c = mix(c, fe * 0.78, cov(sdSeg(q, vec2(-3.0, -9.5), vec2(2.0, -8.2), 1.5) * s));
-  vec2 hp = vec2(5.5 + pk * 2.5, -17.5 + pk * 9.0);
-  c = mix(c, fe, cov(sdSeg(q, vec2(3.5, -12.0), hp, 1.5) * s));
-  c = mix(c, fe, cov((length(q - hp) - 2.2) * s));
-  c = mix(c, vec3(0.95, 0.55, 0.10), cov(sdSeg(q, hp + vec2(1.5, 0.3), hp + vec2(3.8, 0.7), 0.7) * s));
-  c = mix(c, vec3(0.85, 0.10, 0.10), cov((length(q - (hp + vec2(0.2, -2.2))) - 1.3) * s));
-  c = mix(c, vec3(0.85, 0.10, 0.10), cov((length(q - (hp + vec2(1.4, 1.8))) - 0.8) * s));
-  c = mix(c, vec3(0.05, 0.05, 0.05), cov((length(q - (hp + vec2(0.8, -0.4))) - 0.45) * s));
-  return c;
-}
 
 // ================= front-lawn play: players, ball / frisbee / baseball / RC car =================
 // pose = (throwing arm angle, off arm angle, kicking leg angle, unused); angles from straight down, positive = forward
@@ -3575,10 +3689,6 @@ vec3 rcCarObj(vec3 col, vec2 p, float t) {
 }
 // ================= night lights, street lamps, mountain road, lying-down helper =================
 // animals lying down at night: the drawing is shifted down by the leg length and clipped at the ground line
-vec3 lie(vec3 prev, vec3 nw, vec2 p, float gy, float sl) {
-  float m = max(step(p.y, gy + 0.5), step(sl, 0.01));
-  return mix(prev, nw, m);
-}
 // people walking onto / off the lawn before and after the games (pr 0 = gone, 1 = at their spot; wd +1 arriving, -1 leaving)
 vec3 walkerObj(vec3 col, vec2 p, float gy, float s, vec3 shirt, vec3 pants, vec3 hair, float home, float pr, float wd) {
   if (pr <= 0.001) { return col; }
@@ -4089,12 +4199,24 @@ vec2 railHeads(float t) {
   return vec2(fract((t * 38.0 + 300.0) / 2400.0) * 2400.0 - 700.0, 1500.0 - fract((t * 46.0 + 900.0) / 2400.0) * 2400.0);
 }
 vec3 railway(vec3 col, vec2 p, float t) {
-  if (p.y < 322.0 || p.y > 352.0) { return col; }
+  if (p.y < 322.0 || p.y > 380.0) { return col; }
   vec3 c = col;
   float sx = p.x + t * 3.7;
-  // gravel embankment for both tracks
+  float pu = sx - (floor(sx / 56.0) + 0.5) * 56.0;
+  float pw = 2.4 + 0.5 * sstep(358.0, 377.0, p.y);
+  float pil = cov(abs(pu) - pw) * step(354.0, p.y) * step(p.y, 377.5);
+  vec3 pc = mix(vec3(0.70, 0.69, 0.66), vec3(0.48, 0.47, 0.45), sstep(-pw, pw, pu));
+  pc = pc * (0.70 + 0.30 * sstep(355.0, 362.0, p.y));
+  c = mix(c, pc, pil);
+  c = mix(c, vec3(0.62, 0.61, 0.58), cov(sdBox(vec2(pu, p.y), vec2(0.0, 356.6), vec2(4.2, 1.2))));
+  c = mix(c, vec3(0.20, 0.20, 0.22), cov(sdBox(vec2(pu, p.y), vec2(0.0, 361.0), vec2(1.2, 0.9))));
+  c = mix(c, vec3(0.85, 0.82, 0.70), cov(sdBox(vec2(pu, p.y), vec2(0.0, 361.6), vec2(0.8, 0.35))));
   vec3 gv = vec3(0.50, 0.47, 0.42) * (0.86 + 0.2 * hash2(floor(vec2(sx * 1.3, p.y * 1.3))));
-  c = mix(c, gv * (0.85 + 0.15 * sstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.2) - 5.2));
+  c = mix(c, gv * (0.85 + 0.15 * sstep(339.0, 344.0, p.y)), cov(abs(p.y - 345.0) - 5.5));
+  vec3 gf = mix(vec3(0.78, 0.77, 0.74), vec3(0.52, 0.51, 0.49), sstep(350.5, 355.5, p.y));
+  c = mix(c, gf, cov(abs(p.y - 353.0) - 2.5));
+  c = mix(c, vec3(0.88, 0.87, 0.84), cov(abs(p.y - 350.7) - 0.4));
+  c = mix(c, vec3(0.30, 0.30, 0.31), cov(abs(p.y - 355.6) - 0.35) * 0.8);
   // sleepers and two steel rails per track (far track y 342, near track y 348)
   float sl = step(fract(sx / 3.0), 0.42);
   c = mix(c, vec3(0.30, 0.22, 0.16), sl * (cov(abs(p.y - 342.0) - 1.0) + cov(abs(p.y - 348.0) - 1.0)));
@@ -4124,10 +4246,19 @@ vec3 trainLit(vec2 p, float hx, float ty, float dir, float seed) {
   e = e + vec3(1.0, 0.85, 0.55) * exp(-abs(p.y - (ty - 5.2)) * 0.35) * step(0.0, lu) * step(lu, 5.0 * L) * 0.10;   // soft window spill
   return e;
 }
+vec3 pillarLights(vec2 p, float t) {
+  float sx = p.x + t * 3.7;
+  float pu = sx - (floor(sx / 56.0) + 0.5) * 56.0;
+  vec2 lp = vec2(pu, p.y - 361.6);
+  vec3 e = vec3(1.0, 0.86, 0.58) * (exp(-length(lp) * 0.55) * 1.6 + exp(-length(lp) * 0.12) * 0.18);
+  e = e + vec3(1.0, 0.80, 0.50) * exp(-abs(pu) * 0.6) * sstep(361.0, 363.0, p.y) * exp(-(p.y - 362.0) * 0.07) * step(p.y, 377.5) * 0.35;
+  e = e + vec3(1.0, 0.78, 0.48) * exp(-length(vec2(pu * 0.35, (p.y - 377.0) * 1.2)) * 0.5) * 0.30;
+  return e;
+}
 vec3 trainLights(vec2 p, float t) {
-  if (p.y < 290.0 || p.y > 362.0) { return vec3(0.0); }
+  if (p.y < 290.0 || p.y > 382.0) { return vec3(0.0); }
   vec2 hx = railHeads(t);
-  return trainLit(vec2(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
+  return pillarLights(p, t) + trainLit(vec2(hx.y + (p.x - hx.y) / 1.5, 342.0 + (p.y - 342.0) / 1.5), hx.y, 342.0, -1.0, 3.0) + trainLit(vec2(hx.x + (p.x - hx.x) / 1.5, 348.0 + (p.y - 348.0) / 1.5), hx.x, 348.0, 1.0, 7.0);   // trains drawn 1.5x so passengers show
 }
 
 vec3 midDetail(vec3 lc0, vec2 p, float t, float xs, float y, float md) {
@@ -4308,128 +4439,6 @@ vec3 lawnScene(vec3 col, vec2 p, float t, float pr, float wd) {
   c = frisbeeObj(c, p, fp, wob, t);
   return c;
 }
-vec3 cowObj(vec3 col, vec2 p, float gy, float s, float dir, float brown, vec4 st) {
-  vec3 c = col;
-  vec2 q0 = vec2((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 30.0 || q0.y > 3.0 || q0.y < -28.0) { return c; }
-  float sw = sin(st.y) * st.z;
-  vec3 coat = mix(vec3(0.93, 0.93, 0.91), vec3(0.48, 0.30, 0.17), brown);
-  c = groundShadow(c, q0, 2.0, 17.0, s, 0.6);
-  vec2 q = q0;
-  for (int i = 0; i < 4; i = i + 1) {
-    float lx = -10.0 + float(i) * 5.0;
-    if (i >= 2) { lx = 6.0 + float(i - 2) * 5.0; }
-    float sg = 1.0 - 2.0 * float(i % 2);
-    float lift = max(0.0, sg * cos(st.y)) * 1.6 * min(st.z, 1.0);
-    float kd = 0.8;
-    if (i < 2) { kd = -1.2; }
-    float shd = 0.82;
-    if ((i % 2) == 1) { shd = 0.64; }
-    c = legJ(c, q, s, vec2(lx, -10.0), vec2(lx + sw * sg * 2.5, -0.4 - lift), 1.7, 1.15, kd, coat * shd, vec3(0.14, 0.12, 0.10), 1.0);
-  }
-  // tail with a dark tuft, swishing
-  vec2 te = vec2(-16.2 + sin(st.y * 0.7) * 1.2, -9.5);
-  c = mix(c, coat * 0.75, cov(sdSeg(q, vec2(-14.0, -19.0), te, 0.6) * s));
-  c = mix(c, vec3(0.15, 0.12, 0.10), cov((length(q - te) - 1.2) * s));
-  // body: barrel + shoulders + hip bones, irregular spots, fur noise, light from above
-  float bd = sdRBox(q, vec2(0.0, -14.5), vec2(13.5, 6.5), 4.0);
-  bd = smin(bd, length(q - vec2(9.0, -15.5)) - 6.4, 2.5);
-  bd = smin(bd, length(q - vec2(-10.0, -16.0)) - 6.0, 2.5);
-  vec3 bcol = coat * (0.80 + 0.28 * clamp((-q.y - 8.0) / 13.0, 0.0, 1.0));
-  float s1 = cov((length((q - vec2(-5.0, -16.0)) * vec2(0.8, 1.0)) - 4.6 + noise2(q * 0.9) * 1.6) * s);
-  float s2 = cov((length(q - vec2(6.0, -12.0)) - 3.4 + noise2(q * 1.1 + vec2(4.0, 4.0)) * 1.4) * s);
-  float s3 = cov((length(q - vec2(-11.5, -12.5)) - 2.6 + noise2(q * 1.3 + vec2(9.0, 9.0)) * 1.2) * s);
-  bcol = mix(bcol, vec3(0.10, 0.09, 0.09), max(max(s1, s2), s3) * (1.0 - brown));
-  bcol = bcol * (0.93 + 0.10 * noise2(q * 1.6));
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, vec3(0.92, 0.70, 0.68), cov((length((q - vec2(-5.5, -8.2)) * vec2(1.0, 1.4)) - 2.2) * s));
-  // neck, head, muzzle, nostril, ear, horn, eye
-  c = mix(c, coat * 0.92, cov(sdSeg(q, vec2(12.0, -16.0), vec2(16.0, -17.0), 3.6) * s));
-  vec2 hc = vec2(17.5, -17.0);
-  c = mix(c, coat * 0.95, cov(sdRBox(q, hc, vec2(3.2, 3.6), 2.0) * s));
-  c = mix(c, vec3(0.88, 0.66, 0.62), cov(sdRBox(q, hc + vec2(2.8, 2.6), vec2(2.3, 2.0), 1.4) * s));
-  c = mix(c, vec3(0.35, 0.22, 0.22), cov((length(q - (hc + vec2(4.3, 2.4))) - 0.45) * s));
-  c = mix(c, coat * 0.75, cov(sdSeg(q, hc + vec2(-2.0, -2.6), hc + vec2(-4.4, -2.2), 1.0) * s));
-  c = mix(c, vec3(0.92, 0.88, 0.78), cov(sdSeg(q, hc + vec2(-0.6, -3.4), hc + vec2(-1.2, -5.2), 0.55) * s));
-  c = mix(c, vec3(0.05, 0.05, 0.05), cov((length(q - (hc + vec2(1.0, -0.9))) - 0.7) * s));
-  c = mix(c, vec3(0.95, 0.95, 0.95), cov((length(q - (hc + vec2(1.2, -1.1))) - 0.22) * s) * 0.8);
-  return c;
-}
-vec3 sheepObj(vec3 col, vec2 p, float gy, float s, float dir, vec4 st) {
-  vec3 c = col;
-  vec2 q0 = vec2((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -26.0) { return c; }
-  float sw = sin(st.y) * st.z;
-  c = groundShadow(c, q0, 0.0, 11.0, s, 0.6);
-  vec2 q = q0;
-  vec3 lc = vec3(0.18, 0.15, 0.14);
-  for (int i = 0; i < 4; i = i + 1) {
-    float lx = -6.5 + float(i) * 4.3;
-    float sg = 1.0 - 2.0 * float(i % 2);
-    float lift = max(0.0, sg * cos(st.y)) * 1.2 * min(st.z, 1.0);
-    float kd = 0.5;
-    if (i < 2) { kd = -0.7; }
-    float shd = 1.0;
-    if ((i % 2) == 1) { shd = 0.72; }
-    c = legJ(c, q, s, vec2(lx, -6.5), vec2(lx + sw * sg * 1.8, -0.4 - lift), 1.0, 0.75, kd, lc * shd, vec3(0.07, 0.06, 0.06), 1.0);
-  }
-  // fleece: lumpy outline + small curls
-  vec3 wool = vec3(0.95, 0.94, 0.90) * (0.74 + 0.30 * clamp((-q.y - 4.0) / 15.0, 0.0, 1.0)) * (0.86 + 0.18 * noise2(q * 2.6));
-  c = mix(c, wool * 0.85, cov((length(q - vec2(-10.5, -11.5)) - 2.0) * s));
-  float dW = min(min(length(q - vec2(-5.5, -12.0)) - 6.2, length(q - vec2(0.5, -14.0)) - 7.0), min(length(q - vec2(5.5, -12.0)) - 6.0, length(q - vec2(0.0, -9.5)) - 5.8));
-  dW = dW - noise2(q * 0.9) * 1.6 - noise2(q * 2.2 + vec2(3.0, 3.0)) * 0.6 + 1.0;
-  c = mix(c, wool, cov(dW * s));
-  // dark face with muzzle, ear, wool top-knot, eye
-  vec2 hc = vec2(11.5, -12.5);
-  c = mix(c, lc, cov((length((q - hc) * vec2(1.0, 0.85)) - 3.2) * s));
-  c = mix(c, lc, cov(sdSeg(q, hc + vec2(1.0, 0.5), hc + vec2(3.4, 1.6), 1.6) * s));
-  c = mix(c, lc * 1.4, cov(sdSeg(q, hc + vec2(-1.2, -1.8), hc + vec2(-3.6, -0.8), 0.8) * s));
-  c = mix(c, wool, cov((length(q - (hc + vec2(-0.6, -2.6))) - 1.9 - noise2(q * 2.0) * 0.5) * s));
-  c = mix(c, vec3(0.85, 0.78, 0.50), cov((length(q - (hc + vec2(1.2, -0.8))) - 0.6) * s));
-  c = mix(c, vec3(0.05, 0.05, 0.05), cov((length(q - (hc + vec2(1.3, -0.8))) - 0.28) * s));
-  return c;
-}
-vec3 dogObj(vec3 col, vec2 p, float gy, float s, float dir, vec4 st, float t) {
-  vec3 c = col;
-  vec2 q0 = vec2((p.x - st.x) * dir, p.y - gy) / s;
-  if (abs(q0.x) > 22.0 || q0.y > 3.0 || q0.y < -22.0) { return c; }
-  float sw = sin(st.y) * st.z;
-  vec3 fur = vec3(0.66, 0.42, 0.18);
-  c = groundShadow(c, q0, 0.0, 10.0, s, 0.6);
-  vec2 q = q0;
-  for (int i = 0; i < 4; i = i + 1) {
-    float lx = -6.0 + float(i) * 3.0;
-    if (i >= 2) { lx = 5.0 + float(i - 2) * 3.0; }
-    float sg = 1.0 - 2.0 * float(i % 2);
-    float lift = max(0.0, sg * cos(st.y)) * 1.6 * min(st.z, 1.2);
-    float kd = 0.5;
-    if (i < 2) { kd = -0.9; }
-    float shd = 0.82;
-    if ((i % 2) == 1) { shd = 0.62; }
-    c = legJ(c, q, s, vec2(lx, -6.5), vec2(lx + sw * sg * 3.0, -0.4 - lift), 1.15, 0.8, kd, fur * shd, fur * 0.45, 1.0);
-  }
-  // wagging tail
-  float tw = sin(t * 9.0) * 1.4;
-  vec2 tm = vec2(-11.0, -13.0 + tw * 0.5);
-  c = mix(c, fur * 0.9, cov(min(sdSeg(q, vec2(-8.0, -10.0), tm, 0.9), sdSeg(q, tm, vec2(-12.5 + tw * 0.4, -16.0 + tw), 0.7)) * s));
-  // body: deep chest, tucked waist, lighter belly
-  float bd = sdRBox(q, vec2(0.0, -8.8), vec2(8.0, 3.0), 2.4);
-  bd = smin(bd, length((q - vec2(5.0, -9.0)) * vec2(0.9, 1.0)) - 4.0, 2.0);
-  vec3 bcol = fur * (0.82 + 0.28 * clamp((-q.y - 5.0) / 8.0, 0.0, 1.0)) * (0.92 + 0.12 * noise2(q * 1.5));
-  bcol = mix(bcol, vec3(0.92, 0.82, 0.65), sstep(-7.5, -5.8, q.y) * 0.45);
-  c = mix(c, bcol, cov(bd * s));
-  c = mix(c, vec3(0.85, 0.12, 0.12), cov(sdSeg(q, vec2(8.2, -13.6), vec2(9.6, -10.2), 0.75) * s));
-  // head, snout, nose, floppy ear, eye, tongue when running
-  vec2 hc = vec2(10.8, -13.6);
-  c = mix(c, fur, cov((length(q - hc) - 3.2) * s));
-  c = mix(c, fur * 0.95, cov(sdRBox(q, hc + vec2(3.4, 1.0), vec2(2.4, 1.4), 1.0) * s));
-  c = mix(c, vec3(0.06, 0.05, 0.05), cov((length(q - (hc + vec2(5.6, 0.4))) - 0.75) * s));
-  if (st.z > 1.2) { c = mix(c, vec3(0.92, 0.40, 0.45), cov(sdSeg(q, hc + vec2(4.0, 2.3), hc + vec2(4.5, 3.7), 0.5) * s)); }
-  c = mix(c, fur * 0.55, cov(sdSeg(q, hc + vec2(-0.8, -2.4), hc + vec2(-2.0, 1.6 + sin(st.y) * 0.4 * st.z), 1.2) * s));
-  c = mix(c, vec3(0.05, 0.05, 0.05), cov((length(q - (hc + vec2(1.4, -0.9))) - 0.6) * s));
-  c = mix(c, vec3(0.95, 0.95, 0.95), cov((length(q - (hc + vec2(1.6, -1.1))) - 0.2) * s) * 0.8);
-  return c;
-}
 // birds flying into the distance (or, for j = 3, coming out of it): seen from behind / the front, shrinking toward the horizon
 vec3 depthBird(vec3 col, vec2 p, float t, int j) {
   float fj = float(j);
@@ -4480,7 +4489,7 @@ float colD(vec2 q, float cx, float hw, float top, float ch) {
   float w = (hw * sqrt(max((1.0 - pow(tt, 2.4)), 0.0)));
   return max((abs((q.x - cx)) - w), max((-v), ((v - top) - ch)));
 }
-vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b) {
+vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b, float rl) {
   float s = b.x;
   if ((b.y < 0.01)) {
     return col;
@@ -4500,7 +4509,7 @@ vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b) {
   if ((fl > 0.02)) {
     float gm = (1.0 - sstep((${PAD_Y}.0 + 5.0), (${PAD_Y}.0 + 10.0), p.y));
     for (int i = 0; (i < 3); i = (i + 1)) {
-      float cx = (((float(i) - 1.0)) * 11.5);
+      float cx = (((float(i) - 1.0)) * 11.5) * cos(rl);
       float fk = (fl * ((0.88 + (0.2 * sin(((tm * 55.0) + (float(i) * 2.1)))))));
       float L = (8.0 + (62.0 * fk));
       vec2 top = vec2(cx, (-2.0));
@@ -4521,8 +4530,10 @@ vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b) {
       c = mix(c, lc, cov((sdBox(q, (foot + vec2(0.0, 0.0)), vec2(1.8, 0.6)) * s)));
     }
   }
-  for (int i = 0; (i < 3); i = (i + 1)) {
-    float cx = (((float(i) - 1.0)) * 11.5);
+  for (int j = 0; j < 3; j = j + 1) {
+    int i = (rl < 0.0) ? (2 - j) : j;
+    float zd = (float(i) - 1.0) * sin(rl);
+    float cx = (((float(i) - 1.0)) * 11.5) * cos(rl);
     bool isC = (i == 1);
     float top = (isC ? 134.0 : 98.0);
     float ch = (isC ? 30.0 : 20.0);
@@ -4544,6 +4555,9 @@ vec3 rocketObj(vec3 col, vec2 p, vec4 a, vec4 b) {
     bc = (bc * ((1.0 - (0.35 * sstep(0.78, 1.0, abs(ux))))));
     float pr = abs(fract(v / 18.0) - 0.5) * 18.0;
     bc = bc * (1.0 - 0.20 * (1.0 - sstep(0.25, 0.75, pr)) * step(8.0, v) * step(v, top));
+    float rs = sin(rl + 0.9 + float(i) * 2.1);
+    bc = mix(bc, bc * 0.55, (1.0 - sstep(0.05, 0.14, abs(ux - rs))) * step(0.0, cos(rl + 0.9 + float(i) * 2.1)) * step(8.0, v) * step(v, top - 4.0));
+    bc = bc * (1.0 + 0.08 * zd);
     float soot = (1.0 - sstep(4.0, 46.0, v)) * step(6.0, v) * (0.55 + 0.45 * noise2(vec2(q.x * 0.45, v * 0.18)));
     bc = mix(bc, vec3(0.27, 0.23, 0.20), soot * 0.45);
     bc = bc + vec3(0.14, 0.14, 0.14) * exp(-(ux - 0.38) * (ux - 0.38) * 26.0) * step(6.0, v);
@@ -5047,14 +5061,14 @@ void main() {
       lc = mix(lc, vec3(0.14, 0.30, 0.17), (step(0.60, noise2(vec2(((x * 90.0) + (t * 0.7)), (y * 160.0)))) * 0.45));
       lc = lc * (0.90 + 0.18 * noise2(vec2((x + t * 0.0077) * 220.0, y * 300.0)));
       col = mix(col, lc, m.x);
-      col = railway(col, p, t);
-      cTr = col;
       m = mtn(x, y, 0.628, 0.045, 3.5, 37.0, (t * 0.035), 0.0);
       lc = mix(vec3(0.30, 0.55, 0.20), vec3(0.38, 0.62, 0.24), clamp((m.y / 0.04), 0.0, 1.0));
       float fp = noise2(vec2((((x + (t * 0.01))) * 14.0), (y * 45.0)));
       lc = mix(lc, vec3(0.66, 0.64, 0.28), (sstep(0.55, 0.72, fp) * 0.55));
       lc = mix(lc, vec3(0.22, 0.46, 0.16), (((1.0 - sstep(0.15, 0.30, fp))) * 0.5));
       col = mix(col, lc, m.x);
+      col = railway(col, p, t);   // elevated double-track viaduct (pillars stand in front of the near hills)
+      cTr = col;
     }
     if ((y > 0.626)) {
       float g1 = noise2(vec2((((x + (t * 0.008))) * 55.0), (y * 85.0)));
@@ -5068,22 +5082,22 @@ void main() {
     vec4 cz = vec4(col, -1000.0);
     cz = zdraw(cz, treeRow(col, p, 392.0, 56.0, 0.35, t * 4.0, 3.0, 0.50, 0.15, t + 1.3), 392.0);
     cz = zdraw(cz, treeRow(cz.xyz, p, 408.0, 110.0, 0.63, t * 4.5, 5.0, 0.40, 0.06, t + 0.7), 408.0);
-    { vec4 aa = uU[2]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 408.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, cowObj(cz.xyz, pt, 408.0 + az + lk * 5.60 * ((408.0 + az - 372.0) / 36.0), 0.80 * ((408.0 + az - 372.0) / 36.0), av.x, 0.0, ab), pt, 408.0 + az, lk), 408.0 + az); }
-    { vec4 aa = uU[3]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 402.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, cowObj(cz.xyz, pt, 402.0 + az + lk * 4.90 * ((402.0 + az - 372.0) / 36.0), 0.70 * ((402.0 + az - 372.0) / 36.0), av.x, 1.0, ab), pt, 402.0 + az, lk), 402.0 + az); }
-    { vec4 aa = uU[4]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 395.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 395.0 + az + lk * 2.08 * ((395.0 + az - 372.0) / 36.0), 0.65 * ((395.0 + az - 372.0) / 36.0), av.x, ab), pt, 395.0 + az, lk), 395.0 + az); }
-    { vec4 aa = uU[5]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 397.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 397.0 + az + lk * 1.92 * ((397.0 + az - 372.0) / 36.0), 0.60 * ((397.0 + az - 372.0) / 36.0), av.x, ab), pt, 397.0 + az, lk), 397.0 + az); }
-    { vec4 aa = uU[6]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 413.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, sheepObj(cz.xyz, pt, 413.0 + az + lk * 2.40 * ((413.0 + az - 372.0) / 36.0), 0.75 * ((413.0 + az - 372.0) / 36.0), av.x, ab), pt, 413.0 + az, lk), 413.0 + az); }
+    { vec4 aa = uU[2]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 408.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.8 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.5, 12.0, 10.0, 0.0), vec3(0.93, 0.93, 0.91), vec3(0.12, 0.12, 0.13)), gq); }
+    { vec4 aa = uU[3]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 402.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.7 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.5, 12.0, 10.0, 0.0), vec3(0.48, 0.30, 0.17), vec3(0.93, 0.92, 0.88)), gq); }
+    { vec4 aa = uU[4]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 395.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.65 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
+    { vec4 aa = uU[5]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 397.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.6 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
+    { vec4 aa = uU[6]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 413.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.75 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    { vec2 wc = wanC(aclk, 0.05); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 15.0, 0.05, 392.0); float wx = wanX(wc.x, 15.0, 0.05); vec3 wv = wanV(wc.x, 15.0, 0.05); vec2 pt = tiltP(p, vec2(wx, 392.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 392.0 + wz + lk * 8.78 * ((392.0 + wz - 372.0) / 36.0), 0.66 * ((392.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.0, vec4(15.0, 6.5, 14.0, 12.0), vec4(3.4, 9.0, 1.0, 1.0 * (1.0 - lk)), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), pt, 392.0 + wz, lk), 392.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.30); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 11.0, 0.30, 396.0); float wx = wanX(wc.x, 11.0, 0.30); vec3 wv = wanV(wc.x, 11.0, 0.30); vec2 pt = tiltP(p, vec2(wx, 396.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 396.0 + wz + lk * 7.90 * ((396.0 + wz - 372.0) / 36.0), 0.64 * ((396.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.5, vec4(11.0, 4.8, 13.0, 10.0), vec4(2.6, 3.0, 2.0, 1.0 * (1.0 - lk)), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), pt, 396.0 + wz, lk), 396.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.62); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 9.0, 0.62, 400.0); float wx = wanX(wc.x, 9.0, 0.62); vec3 wv = wanV(wc.x, 9.0, 0.62); vec2 pt = tiltP(p, vec2(wx, 400.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 400.0 + wz + lk * 4.22 * ((400.0 + wz - 372.0) / 36.0), 0.74 * ((400.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, vec4(8.5, 4.2, 6.0, 3.0), vec4(2.4, 3.0, 3.0, 1.1 * (1.0 - lk)), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), pt, 400.0 + wz, lk), 400.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.78); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 12.0, 0.78, 403.0); float wx = wanX(wc.x, 12.0, 0.78); vec3 wv = wanV(wc.x, 12.0, 0.78); vec2 pt = tiltP(p, vec2(wx, 403.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 403.0 + wz + lk * 6.08 * ((403.0 + wz - 372.0) / 36.0), 0.64 * ((403.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, vec4(12.0, 5.4, 10.0, 7.0), vec4(3.2, 7.0, 5.0, 1.0 * (1.0 - lk)), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), pt, 403.0 + wz, lk), 403.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.48); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 8.0, 0.48, 411.0); float wx = wanX(wc.x, 8.0, 0.48); vec3 wv = wanV(wc.x, 8.0, 0.48); vec2 pt = tiltP(p, vec2(wx, 411.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 411.0 + wz + lk * 2.46 * ((411.0 + wz - 372.0) / 36.0), 0.74 * ((411.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 6.0, vec4(9.5, 5.6, 3.5, 1.5), vec4(3.3, 3.0, 4.0, 1.3 * (1.0 - lk)), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), pt, 411.0 + wz, lk), 411.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.90); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 10.0, 0.90, 414.0); float wx = wanX(wc.x, 10.0, 0.90); vec3 wv = wanV(wc.x, 10.0, 0.90); vec2 pt = tiltP(p, vec2(wx, 414.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 414.0 + wz + lk * 8.25 * ((414.0 + wz - 372.0) / 36.0), 0.62 * ((414.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.0, vec4(10.0, 6.2, 14.0, 15.0), vec4(2.4, 3.0, 6.0, 0.9 * (1.0 - lk)), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), pt, 414.0 + wz, lk), 414.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.12); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 14.0, 0.12, 418.0); float wx = wanX(wc.x, 14.0, 0.12); vec3 wv = wanV(wc.x, 14.0, 0.12); vec2 pt = tiltP(p, vec2(wx, 418.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 418.0 + wz + lk * 7.90 * ((418.0 + wz - 372.0) / 36.0), 0.64 * ((418.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 4.2, vec4(13.5, 6.0, 13.0, 10.0), vec4(3.2, 8.0, 7.0, 1.0 * (1.0 - lk)), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), pt, 418.0 + wz, lk), 418.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.55); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 22.0, 0.55, 421.0); float wx = wanX(wc.x, 22.0, 0.55); vec3 wv = wanV(wc.x, 22.0, 0.55); vec2 pt = tiltP(p, vec2(wx, 421.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 421.0 + wz + lk * 4.33 * ((421.0 + wz - 372.0) / 36.0), 0.76 * ((421.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - lk)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), pt, 421.0 + wz, lk), 421.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.40); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 13.0, 0.40, 424.0); float wx = wanX(wc.x, 13.0, 0.40); vec3 wv = wanV(wc.x, 13.0, 0.40); vec2 pt = tiltP(p, vec2(wx, 424.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, quadObj(cz.xyz, pt, 424.0 + wz + lk * 2.83 * ((424.0 + wz - 372.0) / 36.0), 0.85 * ((424.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - lk)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), pt, 424.0 + wz, lk), 424.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.85); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 6.0, 0.85, 426.0); float wx = wanX(wc.x, 6.0, 0.85); vec3 wv = wanV(wc.x, 6.0, 0.85); vec2 pt = tiltP(p, vec2(wx, 426.0 + wz), wv.y * (1.0 - lk), mix(wv.z, 1.0, lk)); cz = zdraw(cz, lie(cz.xyz, henObj(cz.xyz, pt, 426.0 + wz + lk * 3.6 * ((426.0 + wz - 372.0) / 36.0), 0.90 * ((426.0 + wz - 372.0) / 36.0), wv.x, wx, wc.x * 5.0, wc.x, vec3(0.95, 0.93, 0.88)), pt, 426.0 + wz, lk), 426.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.05); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 15.0, 0.05, 392.0); float wx = wanX(wc.x, 15.0, 0.05); cz = zdraw(cz, ani3(cz.xyz, p, 392.0 + wz, 0.66 * ((392.0 + wz - 372.0) / 36.0), wanH(wc.x, 15.0, 0.05), wx, wc.x * 4.0, 1.0 * (1.0 - lk), vec4(15.0, 6.5, 14.0 * (1.0 - 0.8 * lk), 12.0), vec4(3.4, 9.0, 1.0, 0.0), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), 392.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.30); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 11.0, 0.30, 396.0); float wx = wanX(wc.x, 11.0, 0.30); cz = zdraw(cz, ani3(cz.xyz, p, 396.0 + wz, 0.64 * ((396.0 + wz - 372.0) / 36.0), wanH(wc.x, 11.0, 0.30), wx, wc.x * 4.5, 1.0 * (1.0 - lk), vec4(11.0, 4.8, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4(2.6, 3.0, 2.0, 0.0), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), 396.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.62); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 9.0, 0.62, 400.0); float wx = wanX(wc.x, 9.0, 0.62); cz = zdraw(cz, ani3(cz.xyz, p, 400.0 + wz, 0.74 * ((400.0 + wz - 372.0) / 36.0), wanH(wc.x, 9.0, 0.62), wx, wc.x * 5.0, 1.1 * (1.0 - lk), vec4(8.5, 4.2, 6.0 * (1.0 - 0.8 * lk), 3.0), vec4(2.4, 3.0, 3.0, 0.0), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), 400.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.78); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 12.0, 0.78, 403.0); float wx = wanX(wc.x, 12.0, 0.78); cz = zdraw(cz, ani3(cz.xyz, p, 403.0 + wz, 0.64 * ((403.0 + wz - 372.0) / 36.0), wanH(wc.x, 12.0, 0.78), wx, wc.x * 5.0, 1.0 * (1.0 - lk), vec4(12.0, 5.4, 10.0 * (1.0 - 0.8 * lk), 7.0), vec4(3.2, 7.0, 5.0, 0.0), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), 403.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.48); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 8.0, 0.48, 411.0); float wx = wanX(wc.x, 8.0, 0.48); cz = zdraw(cz, ani3(cz.xyz, p, 411.0 + wz, 0.74 * ((411.0 + wz - 372.0) / 36.0), wanH(wc.x, 8.0, 0.48), wx, wc.x * 6.0, 1.3 * (1.0 - lk), vec4(9.5, 5.6, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4(3.3, 3.0, 4.0, 0.0), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), 411.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.90); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 10.0, 0.90, 414.0); float wx = wanX(wc.x, 10.0, 0.90); cz = zdraw(cz, ani3(cz.xyz, p, 414.0 + wz, 0.62 * ((414.0 + wz - 372.0) / 36.0), wanH(wc.x, 10.0, 0.90), wx, wc.x * 4.0, 0.9 * (1.0 - lk), vec4(10.0, 6.2, 14.0 * (1.0 - 0.8 * lk), 15.0), vec4(2.4, 3.0, 6.0, 0.0), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), 414.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.12); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 14.0, 0.12, 418.0); float wx = wanX(wc.x, 14.0, 0.12); cz = zdraw(cz, ani3(cz.xyz, p, 418.0 + wz, 0.64 * ((418.0 + wz - 372.0) / 36.0), wanH(wc.x, 14.0, 0.12), wx, wc.x * 4.2, 1.0 * (1.0 - lk), vec4(13.5, 6.0, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4(3.2, 8.0, 7.0, 0.0), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), 418.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.55); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 22.0, 0.55, 421.0); float wx = wanX(wc.x, 22.0, 0.55); cz = zdraw(cz, ani3(cz.xyz, p, 421.0 + wz, 0.76 * ((421.0 + wz - 372.0) / 36.0), wanH(wc.x, 22.0, 0.55), wx, wc.x * 7.0, 1.6 * (1.0 - lk), vec4(8.5, 3.6, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.3, 10.0, 8.0, 0.0), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), 421.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.40); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 13.0, 0.40, 424.0); float wx = wanX(wc.x, 13.0, 0.40); cz = zdraw(cz, ani3(cz.xyz, p, 424.0 + wz, 0.85 * ((424.0 + wz - 372.0) / 36.0), wanH(wc.x, 13.0, 0.40), wx, wc.x * 8.0, 1.0 * (1.0 - lk), vec4(4.8, 3.0, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4(1.9, 1.5, 9.0, 0.0), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), 424.0 + wz); }
+    { vec2 wc = wanC(aclk, 0.85); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 6.0, 0.85, 426.0); float wx = wanX(wc.x, 6.0, 0.85); cz = zdraw(cz, hen3(cz.xyz, p, 426.0 + wz, 0.90 * ((426.0 + wz - 372.0) / 36.0), wanH(wc.x, 6.0, 0.85), wx, wc.x * 5.0, wc.x, vec3(0.95, 0.93, 0.88), lk), 426.0 + wz); }
     col = cz.xyz;
     col = campfire(col, p, t, uU[0].w);
     col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0, t + 2.6);
@@ -5142,11 +5156,11 @@ void main() {
       col = mix(gc, (vec3(0.92, 0.95, 0.98) * ((0.88 + (0.12 * gA)))), (snowA * 0.75));
     }
     col = padBack(col, p, ${PAD_X}.0, ${PAD_Y}.0);
-    col = rocketObj(col, p, uU[18], uU[19]);
+    col = rocketObj(col, p, uU[18], uU[19], uU[20].y);
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
     col = padSmoke(col, p, ${PAD_X}.0, (${PAD_Y}.0 + 8.0), uU[19].z, t);
     col = lawnScene(col, p, aux.y, aux.z, uU[29].x);
-    { vec4 aa = uU[12]; float lk = max(slp, max(-aa.z, 0.0)); vec4 ab = vec4(aa.xy, max(aa.z, 0.0), aa.w); float az = actZ(aa.w); vec3 av = actV(aa.w); vec2 pt = tiltP(p, vec2(aa.x, 530.0 + az), av.y * (1.0 - lk), mix(av.z, 1.0, lk)); col = lie(col, dogObj(col, pt, 530.0 + az + lk * 5.6, 1.0 * (1.0 + 0.016 * az), av.x, ab, t), pt, 530.0 + az, lk); }
+    { vec4 aa = uU[12]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); col = ani3(col, p, 530.0 + az, 1.0 + 0.016 * az, actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 4.0, 7.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.0, 7.0, 12.0, 0.0), vec3(0.66, 0.42, 0.18), vec3(0.35, 0.22, 0.12)); }
     vec3 cBird = col;
     for (int i = 0; (i < 5); i = (i + 1)) {
       float fi = float(i);
@@ -6193,10 +6207,10 @@ init().then(g => {
   const FH = { st: 'idle', t: 0, wait: 4, tau: 0, hh: 0, fl: 0, lg: 0, arm: 1, smoke: 0, x: PAD_X, y: PAD_Y, ang: 0, s: 1, al: 1 };
   const FH_T = { open: 1.6, ignite: 2.8, up: 15, away: 2.5, down: 17, catch: 1.8, settle: 1.5 }, FH_HOVER = 10;
   const sm01 = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-  const fhX = k => PAD_X + 640 * Math.pow(k, 2.2), fhY = k => PAD_Y - 470 * (1 - Math.pow(1 - k, 1.8));
+  const fhX = k => PAD_X + 640 * Math.pow(k, 3.2), fhY = k => PAD_Y - 470 * (1 - Math.pow(1 - k, 1.8));   // x 用 k^3.2:前段幾乎垂直上升,後段才轉向遠方
   // 起飛先近乎垂直往上,再逐漸轉向右上遠方(傾角 = 前進方向,0 = 垂直、90° = 水平)
-  const fhAng = k => { k = Math.min(1, k); return Math.atan2(1408 * Math.pow(k, 1.2), 846 * Math.pow(1 - k, 0.8)); };
-  const fhS = k => 1 / (1 + 12 * Math.pow(k, 1.6));
+  const fhAng = k => { k = Math.min(1, k); return Math.atan2(2048 * Math.pow(k, 2.2), 846 * Math.pow(1 - k, 0.8)); };
+  const fhS = k => 1 / (1 + 12 * Math.pow(k, 2.4));   // 先往上時大小幾乎不變,轉向遠方後才明顯變小
   const goFH = st => { FH.st = st; FH.t = 0; };
   const stepRocket = dt => {
     const R = FH;
@@ -6226,7 +6240,7 @@ init().then(g => {
     R.smoke += (sT - R.smoke) * Math.min(1, dt * (sT > R.smoke ? 3 : 0.6));
     actU.set([R.x, R.y, R.ang, R.fl], 16 * 4);
     actU.set([R.s, R.al, R.smoke, R.lg], 17 * 4);
-    actU.set([R.arm, 0, 0, 0], 18 * 4);
+    actU.set([R.arm, 0.55 * Math.sin(Math.PI * 0.5 * Math.min(1, R.tau * 2)), 0, 0], 18 * 4);   // y = 繞箭身的滾轉角:升空時慢慢滾轉,原路降落時轉回來
   };
   const actU = new Float32Array(112);
   const wrapX = a => { if (a.dir > 0 && a.x > 880) a.x -= 960; else if (a.dir < 0 && a.x < -80) a.x += 960; };
