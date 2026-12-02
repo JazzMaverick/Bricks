@@ -74,6 +74,24 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
 .panel .btm{display:flex;gap:1.2cqw;margin-top:.8cqw}
 .panel .cred{margin:1.2cqw 0 0;font-size:clamp(9px,1.3cqw,11px);line-height:1.35;text-align:center;color:rgba(220,230,245,.55)}
 .panel .btm .wide{flex:1;margin-top:0}
+/* settings panel, compact: 2/3-size text and height, buttons fill their columns with small gaps, tighter rows, half-size sliders */
+.panel .b3{font-size:clamp(8px,1.4cqw,10.7px);line-height:1.15;border-radius:8px}
+.panel .grp .b3{padding:.55em .2em}
+.panel .row .b3{padding:.6em 1em}
+.panel .wide{padding:.75em 1em;font-size:clamp(9.5px,1.67cqw,12.7px)}
+.panel .grp{gap:.6cqw;margin-bottom:1.1cqw}
+.panel .grp:not(.vol){grid-template-columns:5.4em repeat(var(--n),1fr)}
+.panel .grp.vol{grid-template-columns:5.4em 1fr 3.2em}
+.panel .row{gap:.6cqw;margin-bottom:1.1cqw}
+.panel .btm{gap:.6cqw}
+.panel h2{margin-bottom:1.6cqw}
+/* row labels on the left (Music, Sound, Speed ...): 3D extruded text */
+.panel .grp>span{font-weight:800;color:#eaf3ff;letter-spacing:.02em;text-shadow:1px 1px 0 #4f8ff7,2px 2px 0 #3f7be8,3px 3px 0 #2558c0,4px 4px 0 #193d8c,5px 6px 6px rgba(0,0,0,.6)}
+.panel .grp.vol input{height:6px;border-radius:4px}
+.panel .grp.vol input::-webkit-slider-thumb{width:12px;height:12px}
+.panel .grp.vol input::-moz-range-thumb{width:11px;height:11px}
+/* BREAKOUT title (top right during play): same font and size as before, 3D extruded shadow (depth doubled so it still reads as 3D at 1/3 size) */
+.bn.ttl b{color:#eaf3ff;text-shadow:2px 2px 0 #4f8ff7,4px 4px 0 #3f7be8,6px 6px 0 #2f68d6,8px 8px 0 #2558c0,10px 10px 0 #1f4aa6,12px 12px 0 #193d8c,14px 14px 0 #143274,16px 16px 0 #0f285c,20px 26px 22px rgba(0,0,0,.65)}
 .b3.warn{--c1:#fb7a55;--c2:#c2410c;--edge:#6b2106}
 #o{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .bn{text-align:center;animation:pop .45s cubic-bezier(.2,1.4,.4,1) both}
@@ -97,9 +115,23 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
 @keyframes pop{from{opacity:0;transform:scale(.6) translateY(14px)}to{opacity:1;transform:none}}
 @keyframes out{to{opacity:0;transform:scale(1.08)}}
 @media (prefers-reduced-motion:reduce){.bn{animation:none}.bn.fade{animation:out .01s 1.5s forwards}}
+/* loading screen with a progress bar (shader compile can take a while on phones) */
+#ld{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 40%,#1a2433,#07090d 70%);color:#cfd8e3;transition:opacity .5s}
+#ld.done{opacity:0;pointer-events:none}
+#ld .t{font:900 italic 30px "Arial Black","Helvetica Neue",Impact,Arial,sans-serif;letter-spacing:3px;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.6)}
+#ld .bar{position:relative;width:min(70vw,320px);height:12px;border-radius:7px;background:rgba(255,255,255,.10);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.08)}
+#ld .fill{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:7px;background:linear-gradient(180deg,#9fe6ff,#3fa7ff 55%,#2a7fd6);box-shadow:0 0 10px rgba(80,180,255,.6);transition:width .2s linear}
+#ld .fill.ind{width:28%;animation:ldind 1.3s ease-in-out infinite}
+@keyframes ldind{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
+#ld .m{font-size:13px;opacity:.75;font-variant-numeric:tabular-nums}
+#ld2{position:absolute;left:10px;bottom:10px;z-index:5;display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:12px;background:rgba(10,14,20,.55);color:#dfe8f2;font-size:12px;pointer-events:none;transition:opacity .5s}
+#ld2.done{opacity:0}
+#ld2 i{width:10px;height:10px;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#7fd0ff;animation:ld2s .8s linear infinite}
+@keyframes ld2s{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
+<div id="ld"><div class="t">BREAKOUT</div><div class="bar"><div class="fill ind" id="ldf"></div></div><div class="m" id="ldm">Loading…</div></div>
 <div id="main">
 <div id="w"><canvas id="c" width="1600" height="1200"></canvas><div id="o"></div>
   <div id="s">Loading…</div>
@@ -118,8 +150,9 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
       <div class="grp" id="gsp" style="--n:4"><span>Speed</span><button class="b3 on" type="button" data-v="1">x1</button><button class="b3" type="button" data-v="2">x2</button><button class="b3" type="button" data-v="4">x4</button><button class="b3" type="button" data-v="8">x8</button></div>
       <div class="grp" id="gq" style="--n:3"><span>Quality</span><button class="b3 on" type="button" data-v="0" title="背景全解析度、每幀重畫(預設)">High</button><button class="b3" type="button" data-v="1" title="背景半解析度後放大">Medium</button><button class="b3" type="button" data-v="2" title="背景半解析度、每 2 幀重畫,並省略部分細節">Low</button></div>
       <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
+      <div class="grp" id="grd" style="--n:3"><span>Renderer</span><button class="b3 on" type="button" data-v="0" title="先用 WebGPU 並自動檢查,破圖就改用 WebGL(預設)">Auto</button><button class="b3" type="button" data-v="1" title="一律用 WebGPU(會重新載入)">WebGPU</button><button class="b3" type="button" data-v="2" title="一律用 WebGL(會重新載入)">WebGL</button></div>
       <div class="btm"><button id="close" class="b3 primary wide" type="button">Resume</button><button id="restart" class="b3 warn wide" type="button" title="回到開場畫面,從第 1 關重新開始">Restart</button></div>
-      <p class="cred">Music by Kevin MacLeod (incompetech.com / FreePD.com): The Britons · Sergio's Magic Dustbin · Vibing Over Venus. Licensed under Creative Commons: By Attribution 4.0</p>
+      <p class="cred" id="rend">Renderer: …</p>
     </div>
   </div>
 </div>
@@ -128,7 +161,55 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
 const W = 800, H = 600;
 const PAD_X = 84, PAD_Y = 518;   // launch pad: rocket base x / deck-top y in screen px (left side of the scenery)
 const statusEl = document.getElementById('s');
-const setStatus = (t, c) => { statusEl.textContent = t; statusEl.className = c || ''; };
+const setStatus = (t, c) => { statusEl.textContent = t; statusEl.className = c || ''; if (c === 'err') ldDone(true); };
+// loading screen: 10 % = page loaded, 10-95 % = shader compile (estimated from the last load on this device), 100 % = first frame drawn
+const LD = { cs: 0, done: false, wait: false, iv: 0 };
+function ldSet(p, msg) {
+  const f = document.getElementById('ldf'), m = document.getElementById('ldm');
+  if (!f || !m) return;
+  f.classList.remove('ind');
+  f.style.width = (p * 100).toFixed(1) + '%';
+  m.textContent = msg + '  ' + Math.round(p * 100) + '%';
+}
+function ldStart() {
+  LD.cs = performance.now();
+  let est = IS_MOBILE ? 20000 : 5000;
+  try { const v = +localStorage.getItem('breakout-compile-ms'); if (v > 200) est = v; } catch (e) {}
+  ldSet(0.10, 'Preparing graphics…');
+  LD.iv = setInterval(() => {
+    const x = (performance.now() - LD.cs) / est;
+    const k = x < 1 ? 0.9 * x : 0.9 + 0.1 * (1 - Math.exp(-(x - 1) * 2));
+    ldSet(0.10 + 0.85 * k, 'Preparing graphics…');
+  }, 100);
+}
+// phones often finish building the shader only when it is first used: wait (without blocking) until the GPU completes the first frame
+function ldWaitGPU(g) {
+  return new Promise(res => {
+    const fin = () => requestAnimationFrame(() => requestAnimationFrame(res));
+    try {
+      if (g.api === 'webgpu') { g.device.queue.onSubmittedWorkDone().then(fin, fin); return; }
+      const gl = g.gl, sy = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const chk = () => {
+        if (gl.isContextLost() || gl.getSyncParameter(sy, gl.SYNC_STATUS) === gl.SIGNALED) { gl.deleteSync(sy); fin(); }
+        else setTimeout(chk, 50);
+      };
+      chk();
+    } catch (e) { fin(); }
+  });
+}
+function ldDone(failed) {
+  if (LD.done) return;
+  LD.done = true;
+  clearInterval(LD.iv);
+  const el = document.getElementById('ld');
+  if (!el) return;
+  if (!failed) {
+    ldSet(1, 'Ready');
+    try { if (LD.cs) localStorage.setItem('breakout-compile-ms', Math.round(performance.now() - LD.cs)); } catch (e) {}
+  }
+  setTimeout(() => { el.classList.add('done'); setTimeout(() => el.remove(), 600); }, failed ? 0 : 250);
+}
 
 const SHADER = /* wgsl */`
 struct Inst { pos: vec2f, size: vec2f, color: vec4f, params: vec4f };
@@ -138,6 +219,8 @@ struct U { light: vec2f, time: f32, night: f32, wx: vec4f, act: array<vec4f, 28>
 // low-resolution background (drawn by its own pass, then stretched over the screen as kind 8)
 @group(0) @binding(2) var bgT: texture_2d<f32>;
 @group(0) @binding(3) var bgS: sampler;
+@group(0) @binding(4) var adT: texture_2d<f32>;   // billboard / van ad picture (night city)
+fn adImg(uv: vec2f) -> vec3f { return textureSampleLevel(adT, bgS, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).rgb; }
 struct VOut { @builtin(position) p: vec4f, @location(0) c: vec4f, @location(1) uv: vec2f, @location(2) wp: vec2f, @location(3) k: vec4f, @location(4) sz: vec2f };
 
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
@@ -519,6 +602,220 @@ fn wanH(t: f32, v: f32, ph: f32) -> f32 {
 fn actH(w: f32) -> f32 {
   return (floor(w / 1000.0) - 1.0) / 100.0;
 }
+// ================= 3D cars: perspective faces (roof, hood, glass slopes, front / rear end, far wheels) behind the side view =================
+// one edge of a polygon SDF (iq): acc = (min squared distance, sign)
+fn qEdge(p: vec2f, a: vec2f, b: vec2f, acc: vec2f) -> vec2f {
+  let e: vec2f = b - a;
+  let w: vec2f = p - a;
+  let bb: vec2f = w - e * clamp(dot(w, e) / max(dot(e, e), 0.0001), 0.0, 1.0);
+  var sg: f32 = acc.y;
+  let c1: bool = p.y >= a.y;
+  let c2: bool = p.y < b.y;
+  let c3: bool = e.x * w.y > e.y * w.x;
+  if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) { sg = -sg; }
+  return vec2f(min(acc.x, dot(bb, bb)), sg);
+}
+fn sdQuad(p: vec2f, v0: vec2f, v1: vec2f, v2: vec2f, v3: vec2f) -> f32 {
+  var acc: vec2f = vec2f(dot(p - v0, p - v0), 1.0);
+  acc = qEdge(p, v0, v1, acc);
+  acc = qEdge(p, v1, v2, acc);
+  acc = qEdge(p, v2, v3, acc);
+  acc = qEdge(p, v3, v0, acc);
+  return acc.y * sqrt(acc.x);
+}
+// car-space point (X forward, Y up, Z away from the viewer; Z = 0 is the near side) to screen.
+// cr = (cx, gy, s, dir), lt = (lift, tilt). Perspective toward the vanishing point (400, 372).
+fn cP(X: f32, Y: f32, Z: f32, cr: vec4f, lt: vec2f) -> vec2f {
+  let ca: f32 = cos(lt.y);
+  let sa: f32 = sin(lt.y);
+  let m: vec2f = vec2f(X, -Y + 6.0);
+  let r: vec2f = vec2f(ca * m.x + sa * m.y, -sa * m.x + ca * m.y) + vec2f(0.0, -6.0);
+  let sc: vec2f = vec2f(cr.x + cr.w * r.x * cr.z, cr.y - lt.x + r.y * cr.z);
+  let f: f32 = 1.0 / (1.0 + Z * cr.z / 200.0);
+  return vec2f(400.0, 372.0) + (sc - vec2f(400.0, 372.0)) * f;
+}
+// kind 0 sedan, 1 van, 2 roadster
+fn car3(col: vec3f, p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, bc: vec3f, kind: f32, lift: f32, tilt: f32) -> vec3f {
+  var c: vec3f = col;
+  if (abs(p.x - cx) > 80.0 || p.y > gy + 6.0 || p.y < gy - 60.0 * s - lift) { return c; }
+  let cr: vec4f = vec4f(cx, gy, s, dir);
+  let lt: vec2f = vec2f(lift, tilt);
+  // body dimensions: lower box x0 x1 y0 y1, width W; cabin bottom x (bf, br) at y1, top x (tf, tr) at yt, inset zi
+  var x0: f32 = -29.5;
+  var x1: f32 = 29.5;
+  var y0: f32 = 3.4;
+  var y1: f32 = 13.0;
+  var W: f32 = 16.0;
+  var bf: f32 = 21.0;
+  var br: f32 = -19.0;
+  var tf: f32 = 12.5;
+  var tr: f32 = -10.5;
+  var yt: f32 = 21.5;
+  var zi: f32 = 1.4;
+  var wx: f32 = 18.0;
+  var up: vec3f = bc;
+  var roof: vec3f = min(bc * 1.18 + vec3f(0.06), vec3f(1.0));
+  if (kind > 0.5 && kind < 1.5) {
+    x0 = -62.0; x1 = 37.0; y0 = 4.0; y1 = 8.0; W = 20.0; bf = 13.0; br = -62.0; tf = 13.0; tr = -62.0; yt = 31.0; zi = 0.3; wx = 42.0;   // container truck
+    up = mix(bc, vec3f(0.85), 0.25);
+    roof = up * 1.12;
+  }
+  if (kind > 1.5) {
+    x0 = -31.0; x1 = 31.0; y0 = 3.0; y1 = 12.0; W = 16.0; bf = 13.0; br = -16.0; tf = 7.0; tr = -12.0; yt = 18.0; zi = 1.6; wx = 20.0;
+    roof = vec3f(0.10, 0.14, 0.20);
+  }
+  let gl: vec3f = vec3f(0.30, 0.40, 0.50);
+  // far wheels peeking out under the body
+  for (var i: i32 = 0; i < 2; i = i + 1) {
+    let wp: vec2f = cP(-wx + 2.0 * wx * f32(i), 5.0, W, cr, lt);
+    c = mix(c, vec3f(0.03, 0.03, 0.035), cov(length(p - wp) - 5.4 * s * 0.93));
+  }
+  // lower body: top (hood + trunk), then the end facing the screen centre
+  c = mix(c, bc * 1.06, cov(sdQuad(p, cP(x0, y1, 0.0, cr, lt), cP(x1, y1, 0.0, cr, lt), cP(x1, y1, W, cr, lt), cP(x0, y1, W, cr, lt))));
+  var xe: f32 = x0;
+  if ((400.0 - cx) * dir > 0.0) { xe = x1; }
+  let front: bool = xe > 0.0;
+  c = mix(c, bc * 0.74, cov(sdQuad(p, cP(xe, y0, 0.0, cr, lt), cP(xe, y1, 0.0, cr, lt), cP(xe, y1, W, cr, lt), cP(xe, y0, W, cr, lt))));
+  c = mix(c, vec3f(0.14, 0.14, 0.16), cov(sdQuad(p, cP(xe, y0, 0.0, cr, lt), cP(xe, y0 + 2.4, 0.0, cr, lt), cP(xe, y0 + 2.4, W, cr, lt), cP(xe, y0, W, cr, lt))));   // bumper
+  for (var k: i32 = 0; k < 2; k = k + 1) {
+    let lz: f32 = 2.6 + (W - 5.2) * f32(k);
+    let lp: vec2f = cP(xe, 9.4, lz, cr, lt);
+    if (front) {
+      c = mix(c, vec3f(0.92, 0.94, 0.90), cov(length(p - lp) - 1.5 * s));
+      c = mix(c, vec3f(1.0, 0.97, 0.80), cov(length(p - lp) - 0.8 * s));
+    } else {
+      c = mix(c, vec3f(0.85, 0.08, 0.08), cov(length(p - lp) - 1.4 * s));
+    }
+  }
+  if (front && kind < 1.5) {
+    c = mix(c, vec3f(0.10, 0.10, 0.11), cov(sdQuad(p, cP(xe, 6.6, 4.5, cr, lt), cP(xe, 8.6, 4.5, cr, lt), cP(xe, 8.6, W - 4.5, cr, lt), cP(xe, 6.6, W - 4.5, cr, lt))));   // grille
+  }
+  // cabin / cargo box: rear slope, front slope (windscreen), roof
+  let z0: f32 = zi;
+  let z1: f32 = W - zi;
+  var rs: vec3f = mix(gl * 1.1, bc, 0.3);
+  if (kind > 0.5 && kind < 1.5) { rs = up * 0.80; }
+  if (kind > 1.5) { rs = bc * 0.75; }
+  c = mix(c, rs, cov(sdQuad(p, cP(br, y1, z0, cr, lt), cP(tr, yt, z0, cr, lt), cP(tr, yt, z1, cr, lt), cP(br, y1, z1, cr, lt))));
+  let wsd: f32 = sdQuad(p, cP(bf, y1, z0, cr, lt), cP(tf, yt, z0, cr, lt), cP(tf, yt, z1, cr, lt), cP(bf, y1, z1, cr, lt));
+  let isT: f32 = step(0.5, kind) * step(kind, 1.5);   // truck: container front face, no glass
+  c = mix(c, mix(gl, up * 0.9, isT), cov(wsd));
+  c = mix(c, vec3f(0.85, 0.92, 1.0), cov(wsd) * (1.0 - isT) * 0.25 * smoothstep(0.6, 1.0, sin((p.x + p.y) * 0.5) * 0.5 + 0.5));   // glare on the windscreen
+  c = mix(c, roof, cov(sdQuad(p, cP(tr, yt, z0, cr, lt), cP(tf, yt, z0, cr, lt), cP(tf, yt, z1, cr, lt), cP(tr, yt, z1, cr, lt))));
+  return c;
+}
+// "MBistro" lettering + tilted red-wine glass on the delivery van's cargo side.
+// t: van-side coords (screen-oriented x, y down) with the origin at the start of the text baseline; ink colour
+fn arcD(t: vec2f, cc: vec2f, r: f32) -> f32 {
+  return abs(length(t - cc) - r);
+}
+fn mbLogo(col: vec3f, t: vec2f, s: f32, gt: f32, gs: f32) -> vec3f {   // gs = wine-glass scale (1 = full size)
+  var c: vec3f = col;
+  if (t.x < -1.5 || t.x > 37.5 || t.y < -11.5 || t.y > 2.0) { return c; }
+  let w: f32 = 0.8;   // heavy strokes: bold sans (black) lettering "Mbistro"
+  // M
+  var d: f32 = min(sdSeg(t, vec2f(0.0, 0.0), vec2f(0.0, -6.0), w), sdSeg(t, vec2f(0.0, -6.0), vec2f(2.2, -2.6), w));
+  d = min(d, min(sdSeg(t, vec2f(2.2, -2.6), vec2f(4.4, -6.0), w), sdSeg(t, vec2f(4.4, -6.0), vec2f(4.4, 0.0), w)));
+  // b: tall stem + round bowl
+  let bq: vec2f = t - vec2f(6.6, 0.0);
+  d = min(d, sdSeg(bq, vec2f(0.0, 0.0), vec2f(0.0, -6.0), w));
+  d = min(d, arcD(bq, vec2f(1.75, -1.9), 1.9) - w);
+  // i
+  let iq: vec2f = t - vec2f(12.6, 0.0);
+  d = min(d, min(sdSeg(iq, vec2f(0.0, 0.0), vec2f(0.0, -3.8), w), length(iq - vec2f(0.0, -5.5)) - 0.9));
+  // s: two half-open arcs
+  let sq: vec2f = t - vec2f(14.0, 0.0);
+  d = min(d, max(arcD(sq, vec2f(1.4, -3.3), 1.1) - w, -max(1.4 - sq.x, -3.3 - sq.y)));
+  d = min(d, max(arcD(sq, vec2f(1.4, -1.1), 1.1) - w, -max(sq.x - 1.4, sq.y + 1.1)));
+  // t
+  let tq: vec2f = t - vec2f(18.3, 0.0);
+  d = min(d, min(sdSeg(tq, vec2f(0.8, 0.0), vec2f(0.8, -5.4), w), sdSeg(tq, vec2f(0.0, -3.8), vec2f(1.8, -3.8), w)));
+  // r
+  let rq: vec2f = t - vec2f(21.8, 0.0);
+  d = min(d, min(sdSeg(rq, vec2f(0.0, 0.0), vec2f(0.0, -4.0), w), sdSeg(rq, vec2f(0.0, -2.6), vec2f(1.0, -3.8), w)));
+  d = min(d, sdSeg(rq, vec2f(1.0, -3.8), vec2f(2.3, -3.7), w));
+  // o
+  d = min(d, arcD(t, vec2f(27.5, -2.0), 1.7) - w);
+  c = mix(c, vec3f(1.0, 0.80, 0.32), cov(d * s));
+  // wine glass tilted ~20 degrees, wine surface stays level: white glass (30% transparent), opaque wine
+  let gb: vec2f = vec2f(33.6 - 4.5 * (1.0 - gs), 0.6);
+  let rel: vec2f = (t - gb) / gs;
+  let gss: f32 = s * gs;
+  let ca: f32 = cos(gt);
+  let sa: f32 = sin(gt);
+  let g: vec2f = vec2f(ca * rel.x + sa * rel.y, -sa * rel.x + ca * rel.y);
+  let bowl: f32 = length(g - vec2f(0.0, -7.6)) - 2.8;
+  var gf: f32 = max(bowl, -9.6 - g.y);
+  gf = min(gf, sdSeg(g, vec2f(0.0, -4.8), vec2f(0.0, -0.6), 0.32));
+  gf = min(gf, sdSeg(g, vec2f(-1.9, -0.3), vec2f(1.9, -0.3), 0.35));
+  c = mix(c, vec3f(1.0), cov(gf * gss) * 0.7);
+  let wine: f32 = max(max(bowl, -9.6 - g.y), -8.0 - rel.y);
+  c = mix(c, vec3f(0.62, 0.04, 0.12), cov(wine * gss));
+  c = mix(c, vec3f(1.0), cov((max(abs(bowl) - 0.32, -9.6 - g.y)) * gss) * 0.7);
+  c = mix(c, vec3f(1.0), cov(sdSeg(g, vec2f(-1.6, -9.0), vec2f(-2.0, -7.4), 0.25) * gss) * 0.9);
+  return c;
+}
+// ================= roadside billboard: sign with round posts and an animated MBistro ad (2/3 size, glows at night) =================
+// billboard marquee bulbs around the frame: (distance to the nearest bulb, chase brightness 0.1..1)
+fn bbBulb(sp: vec2f, t: f32) -> vec2f {
+  let sy: f32 = step(0.0, sp.y) * 2.0 - 1.0;
+  let sx: f32 = step(0.0, sp.x) * 2.0 - 1.0;
+  let kx: f32 = clamp(floor(sp.x / 8.0 + 0.5), -9.0, 9.0);
+  let ky: f32 = clamp(floor(sp.y / 7.5 + 0.5), -3.0, 3.0);
+  let d1: f32 = length(sp - vec2f(kx * 8.0, sy * 29.5));
+  let d2: f32 = length(sp - vec2f(sx * 74.5, ky * 7.5));
+  var k: f32 = kx * sy;
+  if (d2 < d1) { k = 12.0 * sx - ky * sx; }
+  return vec2f(min(d1, d2), 0.55 + 0.45 * sin(k * 1.7 - t * 6.0));
+}
+fn billScreen(sp: vec2f, t: f32) -> vec3f {
+  var bg: vec3f = adImg(sp / vec2f(144.0, 54.0) + 0.5);   // night-city picture
+  let sweep: f32 = fract(t / 6.0) * 420.0 - 210.0;
+  let dd: f32 = sp.x + sp.y * 0.6 - sweep;
+  bg = bg + vec3f(0.12, 0.11, 0.09) * exp(-dd * dd / 120.0);   // light sweep
+  // the logo slides in from the right, holds while the glass sways, slides out to the left (10 s loop)
+  let u: f32 = fract(t / 10.0);
+  var off: f32 = 0.0;
+  if (u < 0.22) { off = 190.0 * (1.0 - smoothstep(0.0, 0.22, u)); }
+  if (u > 0.86) { off = -210.0 * smoothstep(0.86, 1.0, u); }
+  let tl: vec2f = (sp - vec2f(-60.0 + off, 9.0)) / 3.4;
+  var c: vec3f = mbLogo(bg, tl, 3.4, 0.35 + 0.28 * sin(t * 2.2), 0.75);
+  // soft vignette toward the frame
+  c = c * (1.0 - 0.25 * smoothstep(50.0, 74.0, abs(sp.x)) - 0.2 * smoothstep(18.0, 28.0, abs(sp.y)));
+  return c;
+}
+fn billboard(col: vec3f, p0: vec2f, t: f32) -> vec3f {
+  let p: vec2f = vec2f(600.0, 430.0) + (p0 - vec2f(600.0, 430.0)) * 0.75;   // drawn at 4/3 size (2x the old 2/3), standing on the same ground point
+  var c: vec3f = col;
+  if (p.x < 515.0 || p.x > 685.0 || p.y < 344.0 || p.y > 433.0) { return c; }
+  // two round steel posts (cylinder shading) with a cross brace, shadow on the ground
+  c = mix(c, c * 0.6, cov((length((p - vec2f(600.0, 430.5)) / vec2f(64.0, 2.4)) - 1.0) * 2.4));
+  for (var i: i32 = 0; i < 2; i = i + 1) {
+    let px: f32 = 562.0 + 76.0 * f32(i);
+    c = aPart(c, p, vec2f(px, 410.0), vec2f(px, 430.0), 2.6, 1.0, vec3f(0.55, 0.57, 0.60));
+  }
+  c = aPart(c, p, vec2f(562.0, 420.0), vec2f(638.0, 420.0), 1.0, 1.0, vec3f(0.45, 0.47, 0.50));
+  // frame with a little depth on the top edge, then the animated screen
+  c = mix(c, vec3f(0.30, 0.31, 0.33), cov(sdRBox(p, vec2f(601.5, 379.0), vec2f(77.0, 32.0), 2.0)));
+  c = mix(c, vec3f(0.13, 0.13, 0.15), cov(sdRBox(p, vec2f(600.0, 381.0), vec2f(77.0, 32.0), 2.0)));
+  c = mix(c, billScreen(p - vec2f(600.0, 381.0), t), cov(sdBox(p, vec2f(600.0, 381.0), vec2f(72.0, 27.0))));
+  let bb: vec2f = bbBulb(p - vec2f(600.0, 381.0), t);
+  c = mix(c, vec3f(0.35, 0.35, 0.37), cov(bb.x - 1.9));   // bulb sockets
+  c = mix(c, vec3f(1.0, 0.94, 0.74), cov(bb.x - 1.3));   // bulbs
+  return c;
+}
+// night: the screen glows, with a soft halo and a little light on the ground
+fn billLights(p0: vec2f, t: f32) -> vec3f {
+  let p: vec2f = vec2f(600.0, 430.0) + (p0 - vec2f(600.0, 430.0)) * 0.75;
+  if (p.x < 440.0 || p.x > 760.0 || p.y < 300.0 || p.y > 470.0) { return vec3f(0.0); }
+  let sd: f32 = sdBox(p, vec2f(600.0, 381.0), vec2f(72.0, 27.0));
+  var e: vec3f = billScreen(p - vec2f(600.0, 381.0), t) * 0.95 * cov(sd);
+  let bb: vec2f = bbBulb(p - vec2f(600.0, 381.0), t);
+  e = e + vec3f(1.0, 0.85, 0.55) * (exp(-bb.x * 0.8) * 1.2 + exp(-bb.x * 0.25) * 0.15) * bb.y;   // chasing marquee bulbs
+  e = e + vec3f(1.0, 0.86, 0.80) * exp(-max(sd, 0.0) * 0.06) * 0.22 * (1.0 - cov(sd));
+  e = e + vec3f(1.0, 0.90, 0.75) * exp(-length((p - vec2f(600.0, 433.0)) / vec2f(90.0, 9.0)) * 2.0) * 0.25;
+  return e;
+}
 fn wanX(t: f32, v: f32, ph: f32) -> f32 {
   let a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
@@ -653,37 +950,47 @@ fn wheelC(col: vec3f, q: vec2f, w: vec2f, s: f32, ang: f32, rim: vec3f) -> vec3f
 fn carObj(col: vec3f, p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, bc: vec3f, van: f32) -> vec3f {
   var c: vec3f = col;
   let q: vec2f = vec2f((p.x - cx) * dir, p.y - gy) / s;
-  if (abs(q.x) > 50.0 || q.y > 4.0 || q.y < -32.0) { return c; }
-  c = mix(c, c * 0.5, cov(sdBox(q, vec2f(0.0, -0.4), vec2f(31.0, 1.3)) * s) * 0.7);
+  if (q.x < -66.0 || q.x > 50.0 || q.y > 4.0 || q.y < -36.0) { return c; }
+  c = mix(c, c * 0.5, cov(sdBox(q, vec2f(-12.5 * van, -0.4), vec2f(31.0 + 19.0 * van, 1.3)) * s) * 0.7);
   let ang: f32 = cx * dir / (5.4 * s);
   let sh: f32 = clamp((-q.y - 2.0) / 18.0, 0.0, 1.0);
   var dLow: f32 = 0.0;
   if (van > 0.5) {
-    let dCargo: f32 = sdRBox(q, vec2f(-6.0, -15.0), vec2f(24.0, 10.5), 2.0);
-    var dCab: f32 = sdRBox(q, vec2f(21.0, -12.5), vec2f(9.0, 8.5), 2.5);
-    dCab = max(dCab, dot(q - vec2f(29.0, -11.0), vec2f(0.78, -0.62)));
-    let dAll: f32 = min(dCargo, dCab);
-    dLow = dAll;
+    // container truck: cab-over tractor in front, long 40 ft container trailer behind, chassis rail, exhaust stack
+    let dCargo: f32 = sdRBox(q, vec2f(-24.5, -19.5), vec2f(37.5, 11.5), 1.0);
+    let dCab: f32 = sdRBox(q, vec2f(26.5, -15.5), vec2f(10.5, 11.5), 2.5);
+    let dRail: f32 = sdBox(q, vec2f(-12.0, -5.6), vec2f(48.0, 1.6));
+    dLow = min(min(dCargo, dCab), dRail);
+    c = mix(c, vec3f(0.12, 0.12, 0.13), cov(dRail * s));
     let inCargo: f32 = cov(dCargo * s);
-    // cargo box: off-white panels with pressed ribs, rear door seam, coloured stripe
-    var wc: vec3f = vec3f(0.93, 0.93, 0.91) * (0.78 + 0.26 * clamp((-q.y - 4.0) / 18.0, 0.0, 1.0));
-    let rib: f32 = abs(fract((q.x + 30.0) / 7.5) - 0.5) * 7.5;
-    wc = wc * (1.0 - 0.07 * (1.0 - smoothstep(0.2, 0.8, rib)) * step(-23.0, q.y) * step(q.y, -6.0));
+    // container: corrugated steel in the body colour, top / bottom rails, corner posts
+    var wc: vec3f = mix(bc, vec3f(0.85), 0.25) * (0.80 + 0.24 * clamp((-q.y - 8.0) / 23.0, 0.0, 1.0));
+    let rib: f32 = abs(fract((q.x + 62.0) / 2.5) - 0.5) * 2.5;
+    wc = wc * (0.92 + 0.10 * smoothstep(0.3, 0.9, rib));
     c = mix(c, wc, inCargo);
-    c = mix(c, bc, cov(sdBox(q, vec2f(-6.0, -9.0), vec2f(24.0, 1.4)) * s) * inCargo);
-    c = mix(c, bc * 1.15, cov(sdBox(q, vec2f(-6.0, -10.6), vec2f(24.0, 0.25)) * s) * inCargo * 0.6);
-    c = mix(c, vec3f(0.35, 0.35, 0.36), cov(sdSeg(q, vec2f(-24.0, -24.5), vec2f(-24.0, -5.0), 0.22) * s) * 0.6);
-    c = mix(c, vec3f(0.30, 0.30, 0.32), cov(sdRBox(q, vec2f(-27.0, -14.0), vec2f(0.5, 1.6), 0.3) * s));
-    // cab
-    let cabC: vec3f = bc * (0.72 + 0.34 * clamp((-q.y - 4.0) / 14.0, 0.0, 1.0));
-    c = mix(c, cabC, cov(dCab * s) * (1.0 - inCargo));
-    let dW: f32 = max(max(dCab + 1.4, q.y + 13.6), 18.6 - q.x);
-    let gl: vec3f = mix(vec3f(0.62, 0.78, 0.90), vec3f(0.24, 0.31, 0.39), clamp((q.y + 20.0) / 6.5, 0.0, 1.0));
-    c = mix(c, gl, cov(dW * s));
-    c = mix(c, vec3f(1.0), cov(dW * s) * cov((abs(q.x + 0.8 * q.y - 7.0) - 0.9) * s) * 0.3);
-    c = mix(c, bc * 0.45, cov(sdSeg(q, vec2f(17.6, -13.0), vec2f(17.6, -5.5), 0.2) * s) * 0.6);
-    c = mix(c, vec3f(0.25, 0.25, 0.27), cov(sdRBox(q, vec2f(20.5, -11.6), vec2f(1.4, 0.4), 0.3) * s));
-    c = mix(c, bc * 0.7, cov(sdRBox(q, vec2f(18.0, -14.6), vec2f(1.3, 1.6), 0.6) * s));
+    c = mix(c, wc * 0.7, cov((abs(q.y + 19.5) - 10.6) * s) * inCargo);
+    c = mix(c, wc * 0.7, cov((abs(q.x + 24.5) - 36.4) * s) * inCargo);
+    // night-city ad picture over most of the side, then Mbistro + wine glass (left-to-right on screen)
+    let adU: vec2f = vec2f((q.x + 24.5) * dir / 68.0 + 0.5, (q.y + 19.5) / 18.0 * 0.7 + 0.5);
+    c = mix(c, adImg(adU), cov(sdRBox(q, vec2f(-24.5, -19.5), vec2f(34.0, 9.0), 0.8) * s) * inCargo);
+    c = mix(c, mbLogo(c, vec2f(((q.x + 24.5) * dir + 26.0) / 1.5, (q.y + 13.5) / 1.5), s * 1.5, 0.35, 0.75), inCargo);
+    // exhaust stack + air tanks between cab and container
+    c = mix(c, vec3f(0.70, 0.71, 0.74), cov(sdSeg(q, vec2f(15.0, -7.0), vec2f(15.0, -30.0), 0.9) * s));
+    c = mix(c, vec3f(0.55, 0.56, 0.58), cov(sdRBox(q, vec2f(9.0, -8.6), vec2f(4.0, 1.6), 1.2) * s));
+    // cab: body colour, big windscreen, side window, door seam, step, grille slats, roof deflector
+    let cabC: vec3f = bc * (0.72 + 0.34 * clamp((-q.y - 4.0) / 22.0, 0.0, 1.0));
+    c = mix(c, cabC, cov(dCab * s));
+    c = mix(c, bc * 0.9, cov(sdRBox(q, vec2f(25.0, -28.2), vec2f(8.0, 1.6), 1.2) * s));
+    let dW: f32 = sdRBox(q, vec2f(31.5, -21.0), vec2f(4.2, 4.2), 0.8);
+    let dS: f32 = sdRBox(q, vec2f(22.5, -21.0), vec2f(3.6, 3.6), 0.8);
+    let gl: vec3f = mix(vec3f(0.62, 0.78, 0.90), vec3f(0.24, 0.31, 0.39), clamp((q.y + 25.0) / 8.0, 0.0, 1.0));
+    c = mix(c, gl, cov(min(dW, dS) * s));
+    c = mix(c, vec3f(1.0), cov(min(dW, dS) * s) * cov((abs(q.x + 0.8 * q.y - 15.0) - 0.9) * s) * 0.3);
+    c = mix(c, bc * 0.45, cov(sdSeg(q, vec2f(18.0, -25.0), vec2f(18.0, -6.0), 0.2) * s) * 0.6);
+    c = mix(c, vec3f(0.25, 0.25, 0.27), cov(sdRBox(q, vec2f(21.0, -14.0), vec2f(1.4, 0.4), 0.3) * s));
+    c = mix(c, vec3f(0.20, 0.20, 0.22), cov(sdRBox(q, vec2f(22.0, -4.6), vec2f(3.0, 0.6), 0.3) * s));
+    c = mix(c, bc * 0.7, cov(sdRBox(q, vec2f(17.0, -22.0), vec2f(1.0, 2.2), 0.5) * s));
+    c = mix(c, vec3f(0.16, 0.16, 0.18), cov(sdRBox(q, vec2f(36.0, -5.4), vec2f(1.8, 1.6), 0.6) * s));
   } else {
     dLow = sdRBox(q, vec2f(0.0, -8.6), vec2f(29.0, 5.2), 2.8);
     var dCab: f32 = sdRBox(q, vec2f(1.0, -16.5), vec2f(21.0, 5.0), 3.0);
@@ -714,16 +1021,17 @@ fn carObj(col: vec3f, p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, bc: vec3f, v
     c = mix(c, vec3f(0.16, 0.16, 0.18), cov(sdRBox(q, vec2f(-27.5, -5.4), vec2f(2.4, 1.5), 0.8) * s) * inB);
   }
   // wheel arches (dark wells) and wheels
-  for (var i: i32 = 0; i < 2; i = i + 1) {
-    let wx: f32 = -18.0 + 36.0 * f32(i);
+  for (var i: i32 = 0; i < 2 + 2 * i32(van); i = i + 1) {
+    var wx: f32 = -18.0 + 36.0 * f32(i);
+    if (van > 0.5) { wx = 30.0; if (i == 1) { wx = 8.0; } if (i == 2) { wx = -42.0; } if (i == 3) { wx = -53.0; } }   // truck: steer, drive, trailer tandem
     c = mix(c, vec3f(0.05, 0.05, 0.06), cov((length(q - vec2f(wx, -5.0)) - 6.5) * s) * cov(dLow * s));
     c = wheelC(c, q, vec2f(wx, -5.0), s, ang, mix(vec3f(0.76, 0.77, 0.80), vec3f(0.62, 0.63, 0.66), van));
   }
   // headlight (clear lens with a bright core) and tail light
-  c = mix(c, vec3f(0.85, 0.87, 0.85), cov(sdRBox(q, vec2f(27.4 + van * 1.6, -9.6), vec2f(1.9, 1.3), 0.7) * s));
-  c = mix(c, vec3f(1.0, 0.96, 0.78), cov((length(q - vec2f(28.0 + van * 1.6, -9.6)) - 0.9) * s));
-  c = mix(c, vec3f(0.80, 0.08, 0.08), cov(sdRBox(q, vec2f(-28.0 - van * 1.8, -10.4), vec2f(1.0, 1.4), 0.4) * s));
-  c = mix(c, vec3f(1.0, 0.45, 0.25), cov(sdRBox(q, vec2f(-28.0 - van * 1.8, -8.4), vec2f(0.8, 0.45), 0.2) * s) * 0.8);
+  c = mix(c, vec3f(0.85, 0.87, 0.85), cov(sdRBox(q, vec2f(27.4 + van * 8.0, -9.6), vec2f(1.9, 1.3), 0.7) * s));
+  c = mix(c, vec3f(1.0, 0.96, 0.78), cov((length(q - vec2f(28.0 + van * 8.0, -9.6)) - 0.9) * s));
+  c = mix(c, vec3f(0.80, 0.08, 0.08), cov(sdRBox(q, vec2f(-28.0 - van * 33.5, -10.4), vec2f(1.0, 1.4), 0.4) * s));
+  c = mix(c, vec3f(1.0, 0.45, 0.25), cov(sdRBox(q, vec2f(-28.0 - van * 33.5, -8.4), vec2f(0.8, 0.45), 0.2) * s) * 0.8);
   return c;
 }
 // Tesla Roadster: low red two-seater with a glass roof. lift (px) / tilt (rad, nose up) / fl (rocket thruster flame 0..1) come from JS while it hops over the car ahead
@@ -823,31 +1131,30 @@ fn humanFig(col: vec3f, q: vec2f, s: f32, shirt: vec3f, pants: vec3f, hair: vec3
   let shoe: vec3f = vec3f(0.10, 0.09, 0.09) + pants * 0.15;
   // back arm (behind the body), elbow bends backwards
   let eB: vec2f = ikJ(sh, hB, 4.9, -1.0);
-  c = mix(c, shirt * 0.62, cov(sdSeg(q, sh, eB, 1.3) * s));
-  c = mix(c, skin * 0.75, cov(sdSeg(q, eB, hB, 1.05) * s));
-  c = mix(c, skin * 0.72, cov((length(q - hB) - 1.05) * s));
+  c = aPart(c, q, sh, eB, 1.3, s, shirt * 0.62);
+  c = aPart(c, q, eB, hB, 1.05, s, skin * 0.75);
+  c = aPart(c, q, hB, hB, 1.05, s, skin * 0.72);
   // back leg + shoe, knee bends forwards
   let kB: vec2f = ikJ(hip, fB, lb, 1.0);
-  c = mix(c, pants * 0.66, cov(min(sdSeg(q, hip, kB, 1.85), sdSeg(q, kB, fB, 1.5)) * s));
-  c = mix(c, shoe * 0.8, cov(sdSeg(q, fB + vec2f(-0.6, -0.7), fB + vec2f(1.9, -0.6), 0.85) * s));
+  c = aPart(c, q, hip, kB, 1.85, s, pants * 0.66);
+  c = aPart(c, q, kB, fB, 1.5, s, pants * 0.66);
+  c = aPart(c, q, fB + vec2f(-0.6, -0.7), fB + vec2f(1.9, -0.6), 0.85, s, shoe * 0.8);
   // torso: tapered, lit from the front
-  let tor: f32 = min(sdSeg(q, sh + vec2f(0.0, 0.8), hip + vec2f(0.0, -2.0), 3.3), sdSeg(q, hip + vec2f(0.0, -2.5), hip + vec2f(0.0, -0.8), 2.9));
+  // 3D: every body part is a round, top-lit capsule (aPart); far-side limbs are darker and drawn behind the torso
   let tl: f32 = clamp((q.x - hip.x + 3.0) / 6.0, 0.0, 1.0);
-  var shc: vec3f = shirt * (0.74 + 0.34 * tl);
-  shc = shc * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.6, abs(q.y - (hip.y - 1.6)))));
-  c = mix(c, shc, cov(tor * s));
-  c = mix(c, pants * (0.78 + 0.25 * tl), cov(sdSeg(q, hip + vec2f(-0.3, -0.6), hip + vec2f(0.3, 0.2), 2.8) * s));
+  c = aPart(c, q, sh + vec2f(0.0, 0.8), hip + vec2f(0.0, -2.0), 3.3, s, shirt * 1.02);
+  c = aPart(c, q, hip + vec2f(0.0, -2.5), hip + vec2f(0.0, -0.8), 2.9, s, shirt * 0.92);
+  c = aPart(c, q, hip + vec2f(-0.3, -0.6), hip + vec2f(0.3, 0.2), 2.8, s, pants * (0.78 + 0.25 * tl));
   // front leg + shoe with a light sole
   let kF: vec2f = ikJ(hip, fF, lb, 1.0);
-  let lg: f32 = min(sdSeg(q, hip, kF, 1.9), sdSeg(q, kF, fF, 1.55));
-  c = mix(c, pants * (0.82 + 0.22 * clamp((q.x - kF.x + 1.5) / 3.0, 0.0, 1.0)), cov(lg * s));
-  c = mix(c, shoe, cov(sdSeg(q, fF + vec2f(-0.6, -0.7), fF + vec2f(2.0, -0.6), 0.9) * s));
+  c = aPart(c, q, hip, kF, 1.9, s, pants);
+  c = aPart(c, q, kF, fF, 1.55, s, pants);
+  c = aPart(c, q, fF + vec2f(-0.6, -0.7), fF + vec2f(2.0, -0.6), 0.9, s, shoe);
   c = mix(c, vec3f(0.85, 0.85, 0.85), cov(sdSeg(q, fF + vec2f(-0.9, -0.05), fF + vec2f(2.4, -0.05), 0.3) * s) * 0.6);
   // neck, head, nose, ear, hair, eye
   let hc: vec2f = sh + vec2f(0.6, -5.0);
-  c = mix(c, skin * 0.85, cov(sdSeg(q, sh + vec2f(0.2, 0.5), hc + vec2f(-0.2, 2.0), 1.1) * s));
-  let hd: f32 = length((q - hc) * vec2f(1.0, 0.92)) - 3.1;
-  c = mix(c, skin * (0.80 + 0.25 * clamp((q.x - hc.x + 2.0) / 4.0, 0.0, 1.0)), cov(hd * s));
+  c = aPart(c, q, sh + vec2f(0.2, 0.5), hc + vec2f(-0.2, 2.0), 1.1, s, skin * 0.85);
+  c = aPart(c, q, hc, hc, 3.1, s, skin * 1.02);
   c = mix(c, skin, cov((length(q - (hc + vec2f(3.0, 0.4))) - 0.65) * s));
   c = mix(c, skin * 0.88, cov((length(q - (hc + vec2f(-0.6, 0.4))) - 0.8) * s));
   let hr: f32 = max(length(q - (hc + vec2f(-0.5, -0.45))) - 3.35, (q.y - hc.y) + 0.55 * (q.x - hc.x) - 0.2);
@@ -855,9 +1162,9 @@ fn humanFig(col: vec3f, q: vec2f, s: f32, shirt: vec3f, pants: vec3f, hair: vec3
   c = mix(c, vec3f(0.08, 0.06, 0.06), cov((length(q - (hc + vec2f(1.85, -0.2))) - 0.38) * s));
   // front arm
   let eF: vec2f = ikJ(sh, hF, 4.9, -1.0);
-  c = mix(c, shirt * (0.80 + 0.2 * tl), cov(sdSeg(q, sh, eF, 1.35) * s));
-  c = mix(c, skin * 0.92, cov(sdSeg(q, eF, hF, 1.1) * s));
-  c = mix(c, skin, cov((length(q - hF) - 1.1) * s));
+  c = aPart(c, q, sh, eF, 1.35, s, shirt * (0.80 + 0.2 * tl));
+  c = aPart(c, q, eF, hF, 1.1, s, skin * 0.92);
+  c = aPart(c, q, hF, hF, 1.1, s, skin);
   return c;
 }
 // walking / running figure. ph = stride phase, amp = stride size (0 = standing still), run = 0..1.
@@ -1200,8 +1507,8 @@ fn tailL(p: vec2f, bx: f32, by: f32, s: f32) -> vec3f {
 }
 fn carLights(p: vec2f, cx: f32, gy: f32, s: f32, dir: f32, van: f32, lift: f32) -> vec4f {
   if (abs(p.x - cx) > 140.0 || abs(p.y - gy) > 60.0) { return vec4f(0.0); }
-  let h: vec4f = headL(p, cx + dir * (29.0 + van) * s, gy - 9.0 * s - lift, dir, s);
-  let tl: vec3f = tailL(p, cx - dir * (28.8 + van) * s, gy - 10.0 * s - lift, s);
+  let h: vec4f = headL(p, cx + dir * (29.0 + 8.0 * van) * s, gy - 9.0 * s - lift, dir, s);
+  let tl: vec3f = tailL(p, cx - dir * (28.8 + 34.0 * van) * s, gy - 10.0 * s - lift, s);
   return vec4f(h.xyz + tl, h.w);
 }
 // everything that glows at night (xyz = added light, w = how much the surface is relit by warm lamp light)
@@ -1227,7 +1534,7 @@ fn nightLights(p: vec2f, t: f32) -> vec4f {
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, u.act[19].x, 455.0, 0.82, -1.0, 1.5, u.act[19].y);
   e = e + l.xyz; w = max(w, l.w);
-  l = carLights(p, u.act[13].x, 478.0, 1.0, 1.0, 0.0, 0.0);
+  l = carLights(p, u.act[13].x, 478.0, 1.0, 1.0, 1.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, u.act[14].x, 478.0, 1.0, 1.0, 0.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
@@ -1296,10 +1603,10 @@ fn mtnRoad(col: vec3f, p: vec2f, t: f32, cv: f32) -> vec3f {
   let lx: f32 = (lxs - sc) / 2.1 * 600.0;
   let ly: f32 = mRoadY(lx, sc);
   c = mix(c, vec3f(0.28, 0.29, 0.31), cov(sdSeg(p, vec2f(lx, ly - 1.4), vec2f(lx, ly - 5.0), 0.3)) * cv);
-  c = mCar(c, p, t, sc, 15.0, 0.10, 1.0, vec3f(0.80, 0.15, 0.12));
-  c = mCar(c, p, t, sc, 11.0, 0.55, 1.0, vec3f(0.92, 0.92, 0.90));
-  c = mCar(c, p, t, sc, 13.0, 0.30, -1.0, vec3f(0.15, 0.30, 0.65));
-  c = mCar(c, p, t, sc, 9.0, 0.80, -1.0, vec3f(0.20, 0.20, 0.22));
+  c = mCar(c, p, t, sc, 7.5, 0.10, 1.0, vec3f(0.80, 0.15, 0.12));
+  c = mCar(c, p, t, sc, 5.5, 0.55, 1.0, vec3f(0.92, 0.92, 0.90));
+  c = mCar(c, p, t, sc, 6.5, 0.30, -1.0, vec3f(0.15, 0.30, 0.65));
+  c = mCar(c, p, t, sc, 4.5, 0.80, -1.0, vec3f(0.20, 0.20, 0.22));
   return c;
 }
 fn mCarL(p: vec2f, t: f32, sc: f32, ry: f32, sp: f32, ph: f32, dir: f32) -> vec3f {
@@ -1335,10 +1642,10 @@ fn mtnLights(p: vec2f, t: f32) -> vec3f {
     let d: f32 = length(p - vec2f(lx, ly));
     e = e + vec3f(1.0, 0.66, 0.28) * (exp(-d * 0.55) * 1.0 + exp(-d * 0.10) * 0.10);
   }
-  e = e + mCarL(p, t, sc, ry, 15.0, 0.10, 1.0);
-  e = e + mCarL(p, t, sc, ry, 11.0, 0.55, 1.0);
-  e = e + mCarL(p, t, sc, ry, 13.0, 0.30, -1.0);
-  e = e + mCarL(p, t, sc, ry, 9.0, 0.80, -1.0);
+  e = e + mCarL(p, t, sc, ry, 7.5, 0.10, 1.0);
+  e = e + mCarL(p, t, sc, ry, 5.5, 0.55, 1.0);
+  e = e + mCarL(p, t, sc, ry, 6.5, 0.30, -1.0);
+  e = e + mCarL(p, t, sc, ry, 4.5, 0.80, -1.0);
   return e;
 }
 // mountain cabins: one per cell of the scrolled forest range (about 5 on screen), sitting on the ridge line
@@ -1452,12 +1759,8 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
     cp = mix(cp, vec2f(rx, mRoadY(rx, sc)), onRoad);
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
     let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut));   // heading: toward the road / screen edge when leaving, toward home otherwise
-    // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
-    let ang: f32 = atan(clamp(sl * fx, -0.58, 0.58));
-    let ca: f32 = cos(ang);
-    let sa: f32 = sin(ang);
-    let dm: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y);
-    let q: vec2f = vec2f(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
+    // flat car (same simple model as the mountain-road cars), sheared onto the slope
+    let q: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y - clamp(sl, -0.58, 0.58) * (p.x - cp.x));
     if (mode > 1.5) {
       let mv: f32 = goOut + comeIn;   // lights on only while driving
       let gl: f32 = exp(-length(q - vec2f(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
@@ -1468,10 +1771,9 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     let hc: f32 = hash1(id * 6.1 + 2.0);
     let bc: vec3f = mix(mix(vec3f(0.78, 0.14, 0.12), vec3f(0.16, 0.34, 0.66), step(0.33, hc)), vec3f(0.90, 0.88, 0.82), step(0.66, hc));
-    c = mix(c, bc * (0.85 + 0.25 * smoothstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2f(0.0, -1.3), vec2f(3.3, 1.0), 0.5)));
+    c = mix(c, bc, cov(sdRBox(q, vec2f(0.0, -1.3), vec2f(3.3, 1.0), 0.5)));
     c = mix(c, bc * 0.85, cov(sdRBox(q, vec2f(-0.4, -2.7), vec2f(1.8, 0.8), 0.45)));
     c = mix(c, vec3f(0.55, 0.70, 0.85), cov(sdBox(q, vec2f(0.0, -2.7), vec2f(1.1, 0.45))));
-    c = mix(c, vec3f(0.08, 0.08, 0.09), cov(min(length(q - vec2f(2.0, -0.2)), length(q - vec2f(-2.0, -0.2))) - 0.75));
   }
   return c;
 }
@@ -2418,6 +2720,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     let skyC = col;   // sky + clouds only: later compared with the final colour to find open sky for stars / moon
 
     // ---- distant mountains and hills (slow parallax) ----
+    var cBB: vec3f = vec3f(-1.0);   // colour right after the billboard
     var cTr: vec3f = vec3f(-1.0);   // colour right after the railway (night lights only where it is still visible)
     var cL2: vec3f = vec3f(-1.0);   // colour right after the road's hill range (to know later whether the road is still visible)
     if (y > 0.2) {
@@ -2540,6 +2843,9 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = campfire(col, p, t, u.night);   // night only: bonfire, dancers, ring of torches on the back meadow
     col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0, t + 2.6);
 
+    col = billboard(col, p, t);   // roadside billboard (flat, MBistro ad)
+    cBB = col;
+
     // ---- road with traffic ----
     if (p.y > 431.0 && p.y < 487.0) {
       var rc = vec3f(0.23, 0.24, 0.26) * (0.92 + 0.16 * noise2(p * vec2f(0.6, 0.9)));
@@ -2551,11 +2857,17 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       rc = mix(rc, vec3f(0.88, 0.88, 0.86), cov(abs(p.y - 481.0) - 0.9));
       col = rc;
     }
+    col = car3(col, p, u.act[11].x, 455.0, 0.82, -1.0, vec3f(0.15, 0.32, 0.62), 1.0, 0.0, 0.0);
     col = carObj(col, p, u.act[11].x, 455.0, 0.82, -1.0, vec3f(0.15, 0.32, 0.62), 1.0);
+    col = car3(col, p, u.act[12].x, 455.0, 0.82, -1.0, vec3f(0.95, 0.78, 0.15), 0.0, 0.0, 0.0);
     col = carObj(col, p, u.act[12].x, 455.0, 0.82, -1.0, vec3f(0.95, 0.78, 0.15), 0.0);
+    col = car3(col, p, u.act[19].x, 455.0, 0.82, -1.0, vec3f(0.84, 0.05, 0.09), 2.0, u.act[19].y, u.act[19].z);
     col = roadsterObj(col, p, u.act[19].x, 455.0, 0.82, -1.0, u.act[19].y, u.act[19].z, u.act[19].w);   // Tesla Roadster (far lane, drives left)
-    col = carObj(col, p, u.act[13].x, 478.0, 1.0, 1.0, vec3f(0.78, 0.10, 0.10), 0.0);
+    col = car3(col, p, u.act[13].x, 478.0, 1.0, 1.0, vec3f(0.78, 0.10, 0.10), 1.0, 0.0, 0.0);   // near-lane container truck
+    col = carObj(col, p, u.act[13].x, 478.0, 1.0, 1.0, vec3f(0.78, 0.10, 0.10), 1.0);
+    col = car3(col, p, u.act[14].x, 478.0, 1.0, 1.0, vec3f(0.12, 0.40, 0.70), 0.0, 0.0, 0.0);
     col = carObj(col, p, u.act[14].x, 478.0, 1.0, 1.0, vec3f(0.12, 0.40, 0.70), 0.0);
+    col = car3(col, p, u.act[15].x, 478.0, 1.0, 1.0, vec3f(0.84, 0.05, 0.09), 2.0, u.act[15].y, u.act[15].z);
     col = roadsterObj(col, p, u.act[15].x, 478.0, 1.0, 1.0, u.act[15].y, u.act[15].z, u.act[15].w);   // Tesla Roadster (lane with 2 other cars)
 
     // ---- sidewalk with pedestrians ----
@@ -2640,7 +2952,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       col = mix(col, vec3f(0.80, 0.83, 0.86), clamp(f * fogA, 0.0, 1.0));
     }
     // ---- night: moonlit grade, stars + moon over open sky; bright warm lights (flames, lamps) stay lit ----
-    if (nt > 0.001) {
+    if (nt > 0.001 || fogA > 0.02) {   // lights also come on in fog
       let nIsSky = 1.0 - smoothstep(0.02, 0.08, length(preW - skyC));
       let nClr = clamp((skyC.b - skyC.r) * 2.5, 0.0, 1.0) * (1.0 - ov);
       let nWarm = smoothstep(0.88, 1.0, max(col.r, col.g)) * smoothstep(0.25, 0.5, col.r - col.b);
@@ -2664,8 +2976,10 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       nc = nc + vec3f(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;   // faint beam in the air
       let cpL: vec4f = campLights(p, t, nt);   // bonfire light on the meadow
       nc = mix(nc, col * vec3f(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3f(0.0), p, t, 2.0)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
-      col = mix(col, nc, nt);
+      let nE: vec3f = nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3f(0.0), p, t, 2.0)) * (1.0 - smoothstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cTr)));
+      let nB: vec3f = billLights(p, t) * (1.0 - smoothstep(0.02, 0.08, length(preW - cBB)));
+      nc = nc + nE + nB;
+      col = mix(col, nc, nt) + (nE + nB * 0.3) * fogA * (1.0 - nt) * 0.8;   // the billboard screen only glows softly by day   // daytime fog: head / tail lights, lamps and windows glow through the mist
     }
     let nW: f32 = 1.0 - 0.45 * nt;   // at night rain streaks / snowflakes are thinner and dimmer
     if (rainA > 0.01) {
@@ -2722,6 +3036,7 @@ const GLSL_FS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform sampler2D uBg;   // low-resolution background texture (kind 8)
+uniform sampler2D uAd;   // billboard / van ad picture (night city)
 uniform vec4 uU[30];   // [0] = (light.xy, time, night), [1] = wx (rain, snow, fog), [2..29] = act[0..27]
 flat in vec4 vC;
 in vec2 vUv;
@@ -3089,6 +3404,218 @@ float wanH(float t, float v, float ph) {
 float actH(float w) {
   return (floor(w / 1000.0) - 1.0) / 100.0;
 }
+// ================= 3D cars: perspective faces (roof, hood, glass slopes, front / rear end, far wheels) behind the side view =================
+// one edge of a polygon SDF (iq): acc = (min squared distance, sign)
+vec2 qEdge(vec2 p, vec2 a, vec2 b, vec2 acc) {
+  vec2 e = b - a;
+  vec2 w = p - a;
+  vec2 bb = w - e * clamp(dot(w, e) / max(dot(e, e), 0.0001), 0.0, 1.0);
+  float sg = acc.y;
+  bool c1 = p.y >= a.y;
+  bool c2 = p.y < b.y;
+  bool c3 = e.x * w.y > e.y * w.x;
+  if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) { sg = -sg; }
+  return vec2(min(acc.x, dot(bb, bb)), sg);
+}
+float sdQuad(vec2 p, vec2 v0, vec2 v1, vec2 v2, vec2 v3) {
+  vec2 acc = vec2(dot(p - v0, p - v0), 1.0);
+  acc = qEdge(p, v0, v1, acc);
+  acc = qEdge(p, v1, v2, acc);
+  acc = qEdge(p, v2, v3, acc);
+  acc = qEdge(p, v3, v0, acc);
+  return acc.y * sqrt(acc.x);
+}
+// car-space point (X forward, Y up, Z away from the viewer; Z = 0 is the near side) to screen.
+// cr = (cx, gy, s, dir), lt = (lift, tilt). Perspective toward the vanishing point (400, 372).
+vec2 cP(float X, float Y, float Z, vec4 cr, vec2 lt) {
+  float ca = cos(lt.y);
+  float sa = sin(lt.y);
+  vec2 m = vec2(X, -Y + 6.0);
+  vec2 r = vec2(ca * m.x + sa * m.y, -sa * m.x + ca * m.y) + vec2(0.0, -6.0);
+  vec2 sc = vec2(cr.x + cr.w * r.x * cr.z, cr.y - lt.x + r.y * cr.z);
+  float f = 1.0 / (1.0 + Z * cr.z / 200.0);
+  return vec2(400.0, 372.0) + (sc - vec2(400.0, 372.0)) * f;
+}
+// kind 0 sedan, 1 van, 2 roadster
+vec3 car3(vec3 col, vec2 p, float cx, float gy, float s, float dir, vec3 bc, float kind, float lift, float tilt) {
+  vec3 c = col;
+  if (abs(p.x - cx) > 80.0 || p.y > gy + 6.0 || p.y < gy - 60.0 * s - lift) { return c; }
+  vec4 cr = vec4(cx, gy, s, dir);
+  vec2 lt = vec2(lift, tilt);
+  // body dimensions: lower box x0 x1 y0 y1, width W; cabin bottom x (bf, br) at y1, top x (tf, tr) at yt, inset zi
+  float x0 = -29.5;
+  float x1 = 29.5;
+  float y0 = 3.4;
+  float y1 = 13.0;
+  float W = 16.0;
+  float bf = 21.0;
+  float br = -19.0;
+  float tf = 12.5;
+  float tr = -10.5;
+  float yt = 21.5;
+  float zi = 1.4;
+  float wx = 18.0;
+  vec3 up = bc;
+  vec3 roof = min(bc * 1.18 + vec3(0.06), vec3(1.0));
+  if (kind > 0.5 && kind < 1.5) {
+    x0 = -62.0; x1 = 37.0; y0 = 4.0; y1 = 8.0; W = 20.0; bf = 13.0; br = -62.0; tf = 13.0; tr = -62.0; yt = 31.0; zi = 0.3; wx = 42.0;   // container truck
+    up = mix(bc, vec3(0.85), 0.25);
+    roof = up * 1.12;
+  }
+  if (kind > 1.5) {
+    x0 = -31.0; x1 = 31.0; y0 = 3.0; y1 = 12.0; W = 16.0; bf = 13.0; br = -16.0; tf = 7.0; tr = -12.0; yt = 18.0; zi = 1.6; wx = 20.0;
+    roof = vec3(0.10, 0.14, 0.20);
+  }
+  vec3 gl = vec3(0.30, 0.40, 0.50);
+  // far wheels peeking out under the body
+  for (int i = 0; i < 2; i = i + 1) {
+    vec2 wp = cP(-wx + 2.0 * wx * float(i), 5.0, W, cr, lt);
+    c = mix(c, vec3(0.03, 0.03, 0.035), cov(length(p - wp) - 5.4 * s * 0.93));
+  }
+  // lower body: top (hood + trunk), then the end facing the screen centre
+  c = mix(c, bc * 1.06, cov(sdQuad(p, cP(x0, y1, 0.0, cr, lt), cP(x1, y1, 0.0, cr, lt), cP(x1, y1, W, cr, lt), cP(x0, y1, W, cr, lt))));
+  float xe = x0;
+  if ((400.0 - cx) * dir > 0.0) { xe = x1; }
+  bool front = xe > 0.0;
+  c = mix(c, bc * 0.74, cov(sdQuad(p, cP(xe, y0, 0.0, cr, lt), cP(xe, y1, 0.0, cr, lt), cP(xe, y1, W, cr, lt), cP(xe, y0, W, cr, lt))));
+  c = mix(c, vec3(0.14, 0.14, 0.16), cov(sdQuad(p, cP(xe, y0, 0.0, cr, lt), cP(xe, y0 + 2.4, 0.0, cr, lt), cP(xe, y0 + 2.4, W, cr, lt), cP(xe, y0, W, cr, lt))));   // bumper
+  for (int k = 0; k < 2; k = k + 1) {
+    float lz = 2.6 + (W - 5.2) * float(k);
+    vec2 lp = cP(xe, 9.4, lz, cr, lt);
+    if (front) {
+      c = mix(c, vec3(0.92, 0.94, 0.90), cov(length(p - lp) - 1.5 * s));
+      c = mix(c, vec3(1.0, 0.97, 0.80), cov(length(p - lp) - 0.8 * s));
+    } else {
+      c = mix(c, vec3(0.85, 0.08, 0.08), cov(length(p - lp) - 1.4 * s));
+    }
+  }
+  if (front && kind < 1.5) {
+    c = mix(c, vec3(0.10, 0.10, 0.11), cov(sdQuad(p, cP(xe, 6.6, 4.5, cr, lt), cP(xe, 8.6, 4.5, cr, lt), cP(xe, 8.6, W - 4.5, cr, lt), cP(xe, 6.6, W - 4.5, cr, lt))));   // grille
+  }
+  // cabin / cargo box: rear slope, front slope (windscreen), roof
+  float z0 = zi;
+  float z1 = W - zi;
+  vec3 rs = mix(gl * 1.1, bc, 0.3);
+  if (kind > 0.5 && kind < 1.5) { rs = up * 0.80; }
+  if (kind > 1.5) { rs = bc * 0.75; }
+  c = mix(c, rs, cov(sdQuad(p, cP(br, y1, z0, cr, lt), cP(tr, yt, z0, cr, lt), cP(tr, yt, z1, cr, lt), cP(br, y1, z1, cr, lt))));
+  float wsd = sdQuad(p, cP(bf, y1, z0, cr, lt), cP(tf, yt, z0, cr, lt), cP(tf, yt, z1, cr, lt), cP(bf, y1, z1, cr, lt));
+  float isT = step(0.5, kind) * step(kind, 1.5);
+  c = mix(c, mix(gl, up * 0.9, isT), cov(wsd));
+  c = mix(c, vec3(0.85, 0.92, 1.0), cov(wsd) * (1.0 - isT) * 0.25 * sstep(0.6, 1.0, sin((p.x + p.y) * 0.5) * 0.5 + 0.5));   // glare on the windscreen
+  c = mix(c, roof, cov(sdQuad(p, cP(tr, yt, z0, cr, lt), cP(tf, yt, z0, cr, lt), cP(tf, yt, z1, cr, lt), cP(tr, yt, z1, cr, lt))));
+  return c;
+}
+// "MBistro" lettering + tilted red-wine glass on the delivery van's cargo side.
+// t: van-side coords (screen-oriented x, y down) with the origin at the start of the text baseline; ink colour
+float arcD(vec2 t, vec2 cc, float r) {
+  return abs(length(t - cc) - r);
+}
+vec3 adImg(vec2 uv) { return textureLod(uAd, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb; }
+vec3 mbLogo(vec3 col, vec2 t, float s, float gt, float gs) {
+  vec3 c = col;
+  if (t.x < -1.5 || t.x > 37.5 || t.y < -11.5 || t.y > 2.0) { return c; }
+  float w = 0.8;   // heavy strokes: bold sans (black) lettering "Mbistro"
+  // M
+  float d = min(sdSeg(t, vec2(0.0, 0.0), vec2(0.0, -6.0), w), sdSeg(t, vec2(0.0, -6.0), vec2(2.2, -2.6), w));
+  d = min(d, min(sdSeg(t, vec2(2.2, -2.6), vec2(4.4, -6.0), w), sdSeg(t, vec2(4.4, -6.0), vec2(4.4, 0.0), w)));
+  // b: tall stem + round bowl
+  vec2 bq = t - vec2(6.6, 0.0);
+  d = min(d, sdSeg(bq, vec2(0.0, 0.0), vec2(0.0, -6.0), w));
+  d = min(d, arcD(bq, vec2(1.75, -1.9), 1.9) - w);
+  // i
+  vec2 iq = t - vec2(12.6, 0.0);
+  d = min(d, min(sdSeg(iq, vec2(0.0, 0.0), vec2(0.0, -3.8), w), length(iq - vec2(0.0, -5.5)) - 0.9));
+  // s: two half-open arcs
+  vec2 sq = t - vec2(14.0, 0.0);
+  d = min(d, max(arcD(sq, vec2(1.4, -3.3), 1.1) - w, -max(1.4 - sq.x, -3.3 - sq.y)));
+  d = min(d, max(arcD(sq, vec2(1.4, -1.1), 1.1) - w, -max(sq.x - 1.4, sq.y + 1.1)));
+  // t
+  vec2 tq = t - vec2(18.3, 0.0);
+  d = min(d, min(sdSeg(tq, vec2(0.8, 0.0), vec2(0.8, -5.4), w), sdSeg(tq, vec2(0.0, -3.8), vec2(1.8, -3.8), w)));
+  // r
+  vec2 rq = t - vec2(21.8, 0.0);
+  d = min(d, min(sdSeg(rq, vec2(0.0, 0.0), vec2(0.0, -4.0), w), sdSeg(rq, vec2(0.0, -2.6), vec2(1.0, -3.8), w)));
+  d = min(d, sdSeg(rq, vec2(1.0, -3.8), vec2(2.3, -3.7), w));
+  // o
+  d = min(d, arcD(t, vec2(27.5, -2.0), 1.7) - w);
+  c = mix(c, vec3(1.0, 0.80, 0.32), cov(d * s));
+  // wine glass tilted ~20 degrees, wine surface stays level: white glass (30% transparent), opaque wine
+  vec2 gb = vec2(33.6 - 4.5 * (1.0 - gs), 0.6);
+  vec2 rel = (t - gb) / gs;
+  float gss = s * gs;
+  float ca = cos(gt);
+  float sa = sin(gt);
+  vec2 g = vec2(ca * rel.x + sa * rel.y, -sa * rel.x + ca * rel.y);
+  float bowl = length(g - vec2(0.0, -7.6)) - 2.8;
+  float gf = max(bowl, -9.6 - g.y);
+  gf = min(gf, sdSeg(g, vec2(0.0, -4.8), vec2(0.0, -0.6), 0.32));
+  gf = min(gf, sdSeg(g, vec2(-1.9, -0.3), vec2(1.9, -0.3), 0.35));
+  c = mix(c, vec3(1.0), cov(gf * gss) * 0.7);
+  float wine = max(max(bowl, -9.6 - g.y), -8.0 - rel.y);
+  c = mix(c, vec3(0.62, 0.04, 0.12), cov(wine * gss));
+  c = mix(c, vec3(1.0), cov((max(abs(bowl) - 0.32, -9.6 - g.y)) * gss) * 0.7);
+  c = mix(c, vec3(1.0), cov(sdSeg(g, vec2(-1.6, -9.0), vec2(-2.0, -7.4), 0.25) * gss) * 0.9);
+  return c;
+}
+// ================= roadside billboard: sign with round posts and an animated MBistro ad (2/3 size, glows at night) =================
+// billboard marquee bulbs around the frame: (distance to the nearest bulb, chase brightness 0.1..1)
+vec2 bbBulb(vec2 sp, float t) {
+  float sy = step(0.0, sp.y) * 2.0 - 1.0;
+  float sx = step(0.0, sp.x) * 2.0 - 1.0;
+  float kx = clamp(floor(sp.x / 8.0 + 0.5), -9.0, 9.0);
+  float ky = clamp(floor(sp.y / 7.5 + 0.5), -3.0, 3.0);
+  float d1 = length(sp - vec2(kx * 8.0, sy * 29.5));
+  float d2 = length(sp - vec2(sx * 74.5, ky * 7.5));
+  float k = kx * sy;
+  if (d2 < d1) { k = 12.0 * sx - ky * sx; }
+  return vec2(min(d1, d2), 0.55 + 0.45 * sin(k * 1.7 - t * 6.0));
+}
+vec3 billScreen(vec2 sp, float t) {
+  vec3 bg = adImg(sp / vec2(144.0, 54.0) + 0.5);
+  float sweep = fract(t / 6.0) * 420.0 - 210.0;
+  float dd = sp.x + sp.y * 0.6 - sweep;
+  bg = bg + vec3(0.12, 0.11, 0.09) * exp(-dd * dd / 120.0);   // light sweep
+  // the logo slides in from the right, holds while the glass sways, slides out to the left (10 s loop)
+  float u = fract(t / 10.0);
+  float off = 0.0;
+  if (u < 0.22) { off = 190.0 * (1.0 - sstep(0.0, 0.22, u)); }
+  if (u > 0.86) { off = -210.0 * sstep(0.86, 1.0, u); }
+  vec2 tl = (sp - vec2(-60.0 + off, 9.0)) / 3.4;
+  vec3 c = mbLogo(bg, tl, 3.4, 0.35 + 0.28 * sin(t * 2.2), 0.75);
+  // soft vignette toward the frame
+  c = c * (1.0 - 0.25 * sstep(50.0, 74.0, abs(sp.x)) - 0.2 * sstep(18.0, 28.0, abs(sp.y)));
+  return c;
+}
+vec3 billboard(vec3 col, vec2 p0, float t) {
+  vec2 p = vec2(600.0, 430.0) + (p0 - vec2(600.0, 430.0)) * 0.75;
+  vec3 c = col;
+  if (p.x < 515.0 || p.x > 685.0 || p.y < 344.0 || p.y > 433.0) { return c; }
+  c = mix(c, c * 0.6, cov((length((p - vec2(600.0, 430.5)) / vec2(64.0, 2.4)) - 1.0) * 2.4));
+  for (int i = 0; i < 2; i = i + 1) {
+    float px = 562.0 + 76.0 * float(i);
+    c = aPart(c, p, vec2(px, 410.0), vec2(px, 430.0), 2.6, 1.0, vec3(0.55, 0.57, 0.60));
+  }
+  c = aPart(c, p, vec2(562.0, 420.0), vec2(638.0, 420.0), 1.0, 1.0, vec3(0.45, 0.47, 0.50));
+  c = mix(c, vec3(0.30, 0.31, 0.33), cov(sdRBox(p, vec2(601.5, 379.0), vec2(77.0, 32.0), 2.0)));
+  c = mix(c, vec3(0.13, 0.13, 0.15), cov(sdRBox(p, vec2(600.0, 381.0), vec2(77.0, 32.0), 2.0)));
+  c = mix(c, billScreen(p - vec2(600.0, 381.0), t), cov(sdBox(p, vec2(600.0, 381.0), vec2(72.0, 27.0))));
+  vec2 bb = bbBulb(p - vec2(600.0, 381.0), t);
+  c = mix(c, vec3(0.35, 0.35, 0.37), cov(bb.x - 1.9));
+  c = mix(c, vec3(1.0, 0.94, 0.74), cov(bb.x - 1.3));
+  return c;
+}
+vec3 billLights(vec2 p0, float t) {
+  vec2 p = vec2(600.0, 430.0) + (p0 - vec2(600.0, 430.0)) * 0.75;
+  if (p.x < 440.0 || p.x > 760.0 || p.y < 300.0 || p.y > 470.0) { return vec3(0.0); }
+  float sd = sdBox(p, vec2(600.0, 381.0), vec2(72.0, 27.0));
+  vec3 e = billScreen(p - vec2(600.0, 381.0), t) * 0.95 * cov(sd);
+  vec2 bb = bbBulb(p - vec2(600.0, 381.0), t);
+  e = e + vec3(1.0, 0.85, 0.55) * (exp(-bb.x * 0.8) * 1.2 + exp(-bb.x * 0.25) * 0.15) * bb.y;
+  e = e + vec3(1.0, 0.86, 0.80) * exp(-max(sd, 0.0) * 0.06) * 0.22 * (1.0 - cov(sd));
+  e = e + vec3(1.0, 0.90, 0.75) * exp(-length((p - vec2(600.0, 433.0)) / vec2(90.0, 9.0)) * 2.0) * 0.25;
+  return e;
+}
 float wanX(float t, float v, float ph) {
   float a = t * v / 360.0 + ph * 6.2832;
   return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
@@ -3217,35 +3744,47 @@ vec3 wheelC(vec3 col, vec2 q, vec2 w, float s, float ang, vec3 rim) {
 vec3 carObj(vec3 col, vec2 p, float cx, float gy, float s, float dir, vec3 bc, float van) {
   vec3 c = col;
   vec2 q = vec2((p.x - cx) * dir, p.y - gy) / s;
-  if (abs(q.x) > 50.0 || q.y > 4.0 || q.y < -32.0) { return c; }
-  c = mix(c, c * 0.5, cov(sdBox(q, vec2(0.0, -0.4), vec2(31.0, 1.3)) * s) * 0.7);
+  if (q.x < -66.0 || q.x > 50.0 || q.y > 4.0 || q.y < -36.0) { return c; }
+  c = mix(c, c * 0.5, cov(sdBox(q, vec2(-12.5 * van, -0.4), vec2(31.0 + 19.0 * van, 1.3)) * s) * 0.7);
   float ang = cx * dir / (5.4 * s);
   float sh = clamp((-q.y - 2.0) / 18.0, 0.0, 1.0);
   float dLow = 0.0;
   if (van > 0.5) {
-    float dCargo = sdRBox(q, vec2(-6.0, -15.0), vec2(24.0, 10.5), 2.0);
-    float dCab = sdRBox(q, vec2(21.0, -12.5), vec2(9.0, 8.5), 2.5);
-    dCab = max(dCab, dot(q - vec2(29.0, -11.0), vec2(0.78, -0.62)));
-    float dAll = min(dCargo, dCab);
-    dLow = dAll;
+    // container truck: cab-over tractor in front, long 40 ft container trailer behind, chassis rail, exhaust stack
+    float dCargo = sdRBox(q, vec2(-24.5, -19.5), vec2(37.5, 11.5), 1.0);
+    float dCab = sdRBox(q, vec2(26.5, -15.5), vec2(10.5, 11.5), 2.5);
+    float dRail = sdBox(q, vec2(-12.0, -5.6), vec2(48.0, 1.6));
+    dLow = min(min(dCargo, dCab), dRail);
+    c = mix(c, vec3(0.12, 0.12, 0.13), cov(dRail * s));
     float inCargo = cov(dCargo * s);
-    vec3 wc = vec3(0.93, 0.93, 0.91) * (0.78 + 0.26 * clamp((-q.y - 4.0) / 18.0, 0.0, 1.0));
-    float rib = abs(fract((q.x + 30.0) / 7.5) - 0.5) * 7.5;
-    wc = wc * (1.0 - 0.07 * (1.0 - sstep(0.2, 0.8, rib)) * step(-23.0, q.y) * step(q.y, -6.0));
+    // container: corrugated steel in the body colour, top / bottom rails, corner posts
+    vec3 wc = mix(bc, vec3(0.85), 0.25) * (0.80 + 0.24 * clamp((-q.y - 8.0) / 23.0, 0.0, 1.0));
+    float rib = abs(fract((q.x + 62.0) / 2.5) - 0.5) * 2.5;
+    wc = wc * (0.92 + 0.10 * sstep(0.3, 0.9, rib));
     c = mix(c, wc, inCargo);
-    c = mix(c, bc, cov(sdBox(q, vec2(-6.0, -9.0), vec2(24.0, 1.4)) * s) * inCargo);
-    c = mix(c, bc * 1.15, cov(sdBox(q, vec2(-6.0, -10.6), vec2(24.0, 0.25)) * s) * inCargo * 0.6);
-    c = mix(c, vec3(0.35, 0.35, 0.36), cov(sdSeg(q, vec2(-24.0, -24.5), vec2(-24.0, -5.0), 0.22) * s) * 0.6);
-    c = mix(c, vec3(0.30, 0.30, 0.32), cov(sdRBox(q, vec2(-27.0, -14.0), vec2(0.5, 1.6), 0.3) * s));
-    vec3 cabC = bc * (0.72 + 0.34 * clamp((-q.y - 4.0) / 14.0, 0.0, 1.0));
-    c = mix(c, cabC, cov(dCab * s) * (1.0 - inCargo));
-    float dW = max(max(dCab + 1.4, q.y + 13.6), 18.6 - q.x);
-    vec3 gl = mix(vec3(0.62, 0.78, 0.90), vec3(0.24, 0.31, 0.39), clamp((q.y + 20.0) / 6.5, 0.0, 1.0));
-    c = mix(c, gl, cov(dW * s));
-    c = mix(c, vec3(1.0), cov(dW * s) * cov((abs(q.x + 0.8 * q.y - 7.0) - 0.9) * s) * 0.3);
-    c = mix(c, bc * 0.45, cov(sdSeg(q, vec2(17.6, -13.0), vec2(17.6, -5.5), 0.2) * s) * 0.6);
-    c = mix(c, vec3(0.25, 0.25, 0.27), cov(sdRBox(q, vec2(20.5, -11.6), vec2(1.4, 0.4), 0.3) * s));
-    c = mix(c, bc * 0.7, cov(sdRBox(q, vec2(18.0, -14.6), vec2(1.3, 1.6), 0.6) * s));
+    c = mix(c, wc * 0.7, cov((abs(q.y + 19.5) - 10.6) * s) * inCargo);
+    c = mix(c, wc * 0.7, cov((abs(q.x + 24.5) - 36.4) * s) * inCargo);
+    // night-city ad picture over most of the side, then Mbistro + wine glass (left-to-right on screen)
+    vec2 adU = vec2((q.x + 24.5) * dir / 68.0 + 0.5, (q.y + 19.5) / 18.0 * 0.7 + 0.5);
+    c = mix(c, adImg(adU), cov(sdRBox(q, vec2(-24.5, -19.5), vec2(34.0, 9.0), 0.8) * s) * inCargo);
+    c = mix(c, mbLogo(c, vec2(((q.x + 24.5) * dir + 26.0) / 1.5, (q.y + 13.5) / 1.5), s * 1.5, 0.35, 0.75), inCargo);
+    // exhaust stack + air tanks between cab and container
+    c = mix(c, vec3(0.70, 0.71, 0.74), cov(sdSeg(q, vec2(15.0, -7.0), vec2(15.0, -30.0), 0.9) * s));
+    c = mix(c, vec3(0.55, 0.56, 0.58), cov(sdRBox(q, vec2(9.0, -8.6), vec2(4.0, 1.6), 1.2) * s));
+    // cab: body colour, big windscreen, side window, door seam, step, grille slats, roof deflector
+    vec3 cabC = bc * (0.72 + 0.34 * clamp((-q.y - 4.0) / 22.0, 0.0, 1.0));
+    c = mix(c, cabC, cov(dCab * s));
+    c = mix(c, bc * 0.9, cov(sdRBox(q, vec2(25.0, -28.2), vec2(8.0, 1.6), 1.2) * s));
+    float dW = sdRBox(q, vec2(31.5, -21.0), vec2(4.2, 4.2), 0.8);
+    float dS = sdRBox(q, vec2(22.5, -21.0), vec2(3.6, 3.6), 0.8);
+    vec3 gl = mix(vec3(0.62, 0.78, 0.90), vec3(0.24, 0.31, 0.39), clamp((q.y + 25.0) / 8.0, 0.0, 1.0));
+    c = mix(c, gl, cov(min(dW, dS) * s));
+    c = mix(c, vec3(1.0), cov(min(dW, dS) * s) * cov((abs(q.x + 0.8 * q.y - 15.0) - 0.9) * s) * 0.3);
+    c = mix(c, bc * 0.45, cov(sdSeg(q, vec2(18.0, -25.0), vec2(18.0, -6.0), 0.2) * s) * 0.6);
+    c = mix(c, vec3(0.25, 0.25, 0.27), cov(sdRBox(q, vec2(21.0, -14.0), vec2(1.4, 0.4), 0.3) * s));
+    c = mix(c, vec3(0.20, 0.20, 0.22), cov(sdRBox(q, vec2(22.0, -4.6), vec2(3.0, 0.6), 0.3) * s));
+    c = mix(c, bc * 0.7, cov(sdRBox(q, vec2(17.0, -22.0), vec2(1.0, 2.2), 0.5) * s));
+    c = mix(c, vec3(0.16, 0.16, 0.18), cov(sdRBox(q, vec2(36.0, -5.4), vec2(1.8, 1.6), 0.6) * s));
   } else {
     dLow = sdRBox(q, vec2(0.0, -8.6), vec2(29.0, 5.2), 2.8);
     float dCab = sdRBox(q, vec2(1.0, -16.5), vec2(21.0, 5.0), 3.0);
@@ -3271,15 +3810,16 @@ vec3 carObj(vec3 col, vec2 p, float cx, float gy, float s, float dir, vec3 bc, f
     c = mix(c, vec3(0.16, 0.16, 0.18), cov(sdRBox(q, vec2(27.5, -5.4), vec2(2.4, 1.5), 0.8) * s) * inB);
     c = mix(c, vec3(0.16, 0.16, 0.18), cov(sdRBox(q, vec2(-27.5, -5.4), vec2(2.4, 1.5), 0.8) * s) * inB);
   }
-  for (int i = 0; i < 2; i = i + 1) {
+  for (int i = 0; i < 2 + 2 * int(van); i = i + 1) {
     float wx = -18.0 + 36.0 * float(i);
+    if (van > 0.5) { wx = 30.0; if (i == 1) { wx = 8.0; } if (i == 2) { wx = -42.0; } if (i == 3) { wx = -53.0; } }
     c = mix(c, vec3(0.05, 0.05, 0.06), cov((length(q - vec2(wx, -5.0)) - 6.5) * s) * cov(dLow * s));
     c = wheelC(c, q, vec2(wx, -5.0), s, ang, mix(vec3(0.76, 0.77, 0.80), vec3(0.62, 0.63, 0.66), van));
   }
-  c = mix(c, vec3(0.85, 0.87, 0.85), cov(sdRBox(q, vec2(27.4 + van * 1.6, -9.6), vec2(1.9, 1.3), 0.7) * s));
-  c = mix(c, vec3(1.0, 0.96, 0.78), cov((length(q - vec2(28.0 + van * 1.6, -9.6)) - 0.9) * s));
-  c = mix(c, vec3(0.80, 0.08, 0.08), cov(sdRBox(q, vec2(-28.0 - van * 1.8, -10.4), vec2(1.0, 1.4), 0.4) * s));
-  c = mix(c, vec3(1.0, 0.45, 0.25), cov(sdRBox(q, vec2(-28.0 - van * 1.8, -8.4), vec2(0.8, 0.45), 0.2) * s) * 0.8);
+  c = mix(c, vec3(0.85, 0.87, 0.85), cov(sdRBox(q, vec2(27.4 + van * 8.0, -9.6), vec2(1.9, 1.3), 0.7) * s));
+  c = mix(c, vec3(1.0, 0.96, 0.78), cov((length(q - vec2(28.0 + van * 8.0, -9.6)) - 0.9) * s));
+  c = mix(c, vec3(0.80, 0.08, 0.08), cov(sdRBox(q, vec2(-28.0 - van * 33.5, -10.4), vec2(1.0, 1.4), 0.4) * s));
+  c = mix(c, vec3(1.0, 0.45, 0.25), cov(sdRBox(q, vec2(-28.0 - van * 33.5, -8.4), vec2(0.8, 0.45), 0.2) * s) * 0.8);
   return c;
 }
 vec3 roadsterObj(vec3 col, vec2 p, float cx, float gy, float s, float dir, float lift, float tilt, float fl) {
@@ -3368,31 +3908,29 @@ vec3 humanFig(vec3 col, vec2 q, float s, vec3 shirt, vec3 pants, vec3 hair, vec2
   vec3 shoe = vec3(0.10, 0.09, 0.09) + pants * 0.15;
   // back arm (behind the body), elbow bends backwards
   vec2 eB = ikJ(sh, hB, 4.9, -1.0);
-  c = mix(c, shirt * 0.62, cov(sdSeg(q, sh, eB, 1.3) * s));
-  c = mix(c, skin * 0.75, cov(sdSeg(q, eB, hB, 1.05) * s));
-  c = mix(c, skin * 0.72, cov((length(q - hB) - 1.05) * s));
+  c = aPart(c, q, sh, eB, 1.3, s, shirt * 0.62);
+  c = aPart(c, q, eB, hB, 1.05, s, skin * 0.75);
+  c = aPart(c, q, hB, hB, 1.05, s, skin * 0.72);
   // back leg + shoe, knee bends forwards
   vec2 kB = ikJ(hip, fB, lb, 1.0);
-  c = mix(c, pants * 0.66, cov(min(sdSeg(q, hip, kB, 1.85), sdSeg(q, kB, fB, 1.5)) * s));
-  c = mix(c, shoe * 0.8, cov(sdSeg(q, fB + vec2(-0.6, -0.7), fB + vec2(1.9, -0.6), 0.85) * s));
+  c = aPart(c, q, hip, kB, 1.85, s, pants * 0.66);
+  c = aPart(c, q, kB, fB, 1.5, s, pants * 0.66);
+  c = aPart(c, q, fB + vec2(-0.6, -0.7), fB + vec2(1.9, -0.6), 0.85, s, shoe * 0.8);
   // torso: tapered, lit from the front
-  float tor = min(sdSeg(q, sh + vec2(0.0, 0.8), hip + vec2(0.0, -2.0), 3.3), sdSeg(q, hip + vec2(0.0, -2.5), hip + vec2(0.0, -0.8), 2.9));
   float tl = clamp((q.x - hip.x + 3.0) / 6.0, 0.0, 1.0);
-  vec3 shc = shirt * (0.74 + 0.34 * tl);
-  shc = shc * (1.0 - 0.18 * (1.0 - sstep(0.0, 0.6, abs(q.y - (hip.y - 1.6)))));
-  c = mix(c, shc, cov(tor * s));
-  c = mix(c, pants * (0.78 + 0.25 * tl), cov(sdSeg(q, hip + vec2(-0.3, -0.6), hip + vec2(0.3, 0.2), 2.8) * s));
+  c = aPart(c, q, sh + vec2(0.0, 0.8), hip + vec2(0.0, -2.0), 3.3, s, shirt * 1.02);
+  c = aPart(c, q, hip + vec2(0.0, -2.5), hip + vec2(0.0, -0.8), 2.9, s, shirt * 0.92);
+  c = aPart(c, q, hip + vec2(-0.3, -0.6), hip + vec2(0.3, 0.2), 2.8, s, pants * (0.78 + 0.25 * tl));
   // front leg + shoe with a light sole
   vec2 kF = ikJ(hip, fF, lb, 1.0);
-  float lg = min(sdSeg(q, hip, kF, 1.9), sdSeg(q, kF, fF, 1.55));
-  c = mix(c, pants * (0.82 + 0.22 * clamp((q.x - kF.x + 1.5) / 3.0, 0.0, 1.0)), cov(lg * s));
-  c = mix(c, shoe, cov(sdSeg(q, fF + vec2(-0.6, -0.7), fF + vec2(2.0, -0.6), 0.9) * s));
+  c = aPart(c, q, hip, kF, 1.9, s, pants);
+  c = aPart(c, q, kF, fF, 1.55, s, pants);
+  c = aPart(c, q, fF + vec2(-0.6, -0.7), fF + vec2(2.0, -0.6), 0.9, s, shoe);
   c = mix(c, vec3(0.85, 0.85, 0.85), cov(sdSeg(q, fF + vec2(-0.9, -0.05), fF + vec2(2.4, -0.05), 0.3) * s) * 0.6);
   // neck, head, nose, ear, hair, eye
   vec2 hc = sh + vec2(0.6, -5.0);
-  c = mix(c, skin * 0.85, cov(sdSeg(q, sh + vec2(0.2, 0.5), hc + vec2(-0.2, 2.0), 1.1) * s));
-  float hd = length((q - hc) * vec2(1.0, 0.92)) - 3.1;
-  c = mix(c, skin * (0.80 + 0.25 * clamp((q.x - hc.x + 2.0) / 4.0, 0.0, 1.0)), cov(hd * s));
+  c = aPart(c, q, sh + vec2(0.2, 0.5), hc + vec2(-0.2, 2.0), 1.1, s, skin * 0.85);
+  c = aPart(c, q, hc, hc, 3.1, s, skin * 1.02);
   c = mix(c, skin, cov((length(q - (hc + vec2(3.0, 0.4))) - 0.65) * s));
   c = mix(c, skin * 0.88, cov((length(q - (hc + vec2(-0.6, 0.4))) - 0.8) * s));
   float hr = max(length(q - (hc + vec2(-0.5, -0.45))) - 3.35, (q.y - hc.y) + 0.55 * (q.x - hc.x) - 0.2);
@@ -3400,9 +3938,9 @@ vec3 humanFig(vec3 col, vec2 q, float s, vec3 shirt, vec3 pants, vec3 hair, vec2
   c = mix(c, vec3(0.08, 0.06, 0.06), cov((length(q - (hc + vec2(1.85, -0.2))) - 0.38) * s));
   // front arm
   vec2 eF = ikJ(sh, hF, 4.9, -1.0);
-  c = mix(c, shirt * (0.80 + 0.2 * tl), cov(sdSeg(q, sh, eF, 1.35) * s));
-  c = mix(c, skin * 0.92, cov(sdSeg(q, eF, hF, 1.1) * s));
-  c = mix(c, skin, cov((length(q - hF) - 1.1) * s));
+  c = aPart(c, q, sh, eF, 1.35, s, shirt * (0.80 + 0.2 * tl));
+  c = aPart(c, q, eF, hF, 1.1, s, skin * 0.92);
+  c = aPart(c, q, hF, hF, 1.1, s, skin);
   return c;
 }
 // walking / running figure. ph = stride phase, amp = stride size (0 = standing still), run = 0..1.
@@ -3741,8 +4279,8 @@ vec3 tailL(vec2 p, float bx, float by, float s) {
 }
 vec4 carLights(vec2 p, float cx, float gy, float s, float dir, float van, float lift) {
   if (abs(p.x - cx) > 140.0 || abs(p.y - gy) > 60.0) { return vec4(0.0); }
-  vec4 h = headL(p, cx + dir * (29.0 + van) * s, gy - 9.0 * s - lift, dir, s);
-  vec3 tl = tailL(p, cx - dir * (28.8 + van) * s, gy - 10.0 * s - lift, s);
+  vec4 h = headL(p, cx + dir * (29.0 + 8.0 * van) * s, gy - 9.0 * s - lift, dir, s);
+  vec3 tl = tailL(p, cx - dir * (28.8 + 34.0 * van) * s, gy - 10.0 * s - lift, s);
   return vec4(h.xyz + tl, h.w);
 }
 // everything that glows at night (xyz = added light, w = how much the surface is relit by warm lamp light)
@@ -3768,7 +4306,7 @@ vec4 nightLights(vec2 p, float t) {
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, uU[21].x, 455.0, 0.82, -1.0, 1.5, uU[21].y);
   e = e + l.xyz; w = max(w, l.w);
-  l = carLights(p, uU[15].x, 478.0, 1.0, 1.0, 0.0, 0.0);
+  l = carLights(p, uU[15].x, 478.0, 1.0, 1.0, 1.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
   l = carLights(p, uU[16].x, 478.0, 1.0, 1.0, 0.0, 0.0);
   e = e + l.xyz; w = max(w, l.w);
@@ -3837,10 +4375,10 @@ vec3 mtnRoad(vec3 col, vec2 p, float t, float cv) {
   float lx = (lxs - sc) / 2.1 * 600.0;
   float ly = mRoadY(lx, sc);
   c = mix(c, vec3(0.28, 0.29, 0.31), cov(sdSeg(p, vec2(lx, ly - 1.4), vec2(lx, ly - 5.0), 0.3)) * cv);
-  c = mCar(c, p, t, sc, 15.0, 0.10, 1.0, vec3(0.80, 0.15, 0.12));
-  c = mCar(c, p, t, sc, 11.0, 0.55, 1.0, vec3(0.92, 0.92, 0.90));
-  c = mCar(c, p, t, sc, 13.0, 0.30, -1.0, vec3(0.15, 0.30, 0.65));
-  c = mCar(c, p, t, sc, 9.0, 0.80, -1.0, vec3(0.20, 0.20, 0.22));
+  c = mCar(c, p, t, sc, 7.5, 0.10, 1.0, vec3(0.80, 0.15, 0.12));
+  c = mCar(c, p, t, sc, 5.5, 0.55, 1.0, vec3(0.92, 0.92, 0.90));
+  c = mCar(c, p, t, sc, 6.5, 0.30, -1.0, vec3(0.15, 0.30, 0.65));
+  c = mCar(c, p, t, sc, 4.5, 0.80, -1.0, vec3(0.20, 0.20, 0.22));
   return c;
 }
 vec3 mCarL(vec2 p, float t, float sc, float ry, float sp, float ph, float dir) {
@@ -3876,10 +4414,10 @@ vec3 mtnLights(vec2 p, float t) {
     float d = length(p - vec2(lx, ly));
     e = e + vec3(1.0, 0.66, 0.28) * (exp(-d * 0.55) * 1.0 + exp(-d * 0.10) * 0.10);
   }
-  e = e + mCarL(p, t, sc, ry, 15.0, 0.10, 1.0);
-  e = e + mCarL(p, t, sc, ry, 11.0, 0.55, 1.0);
-  e = e + mCarL(p, t, sc, ry, 13.0, 0.30, -1.0);
-  e = e + mCarL(p, t, sc, ry, 9.0, 0.80, -1.0);
+  e = e + mCarL(p, t, sc, ry, 7.5, 0.10, 1.0);
+  e = e + mCarL(p, t, sc, ry, 5.5, 0.55, 1.0);
+  e = e + mCarL(p, t, sc, ry, 6.5, 0.30, -1.0);
+  e = e + mCarL(p, t, sc, ry, 4.5, 0.80, -1.0);
   return e;
 }
 // mountain cabins: one per cell of the scrolled forest range (about 5 on screen), sitting on the ridge line
@@ -3949,7 +4487,7 @@ vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
   float sc = t * 0.010;
   float idL = floor(sc * 1.8) - 1.0;   // cabins from just left of the screen to just right of it
   vec3 c = col;
-  for (int k = 0; k < 8; k = k + 1) {
+  for (int k = 0; k < 8 + int(min(t, 0.0)); k = k + 1) {
     float id = idL + float(k);
     float xsC = (id + 0.30 + 0.40 * hash1(id * 7.3 + 1.0)) / 1.8;
     float bx = (xsC - sc) / 2.1 * 600.0;
@@ -3995,11 +4533,7 @@ vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
     float fx = s * (1.0 - 2.0 * (1.0 - goOut));   // heading: toward the road / screen edge when leaving, toward home otherwise
     // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
-    float ang = atan(clamp(sl * fx, -0.58, 0.58));
-    float ca = cos(ang);
-    float sa = sin(ang);
-    vec2 dm = vec2((p.x - cp.x) * fx, p.y - cp.y);
-    vec2 q = vec2(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
+    vec2 q = vec2((p.x - cp.x) * fx, p.y - cp.y - clamp(sl, -0.58, 0.58) * (p.x - cp.x));
     if (mode > 1.5) {
       float mv = goOut + comeIn;   // lights on only while driving
       float gl = exp(-length(q - vec2(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
@@ -4010,10 +4544,9 @@ vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     float hc = hash1(id * 6.1 + 2.0);
     vec3 bc = mix(mix(vec3(0.78, 0.14, 0.12), vec3(0.16, 0.34, 0.66), step(0.33, hc)), vec3(0.90, 0.88, 0.82), step(0.66, hc));
-    c = mix(c, bc * (0.85 + 0.25 * sstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2(0.0, -1.3), vec2(3.3, 1.0), 0.5)));
+    c = mix(c, bc, cov(sdRBox(q, vec2(0.0, -1.3), vec2(3.3, 1.0), 0.5)));
     c = mix(c, bc * 0.85, cov(sdRBox(q, vec2(-0.4, -2.7), vec2(1.8, 0.8), 0.45)));
     c = mix(c, vec3(0.55, 0.70, 0.85), cov(sdBox(q, vec2(0.0, -2.7), vec2(1.1, 0.45))));
-    c = mix(c, vec3(0.08, 0.08, 0.09), cov(min(length(q - vec2(2.0, -0.2)), length(q - vec2(-2.0, -0.2))) - 0.75));
   }
   return c;
 }
@@ -4987,6 +5520,7 @@ void main() {
       col = cloudObj(col, p, cloudX(t, 21.0, 0.05), 150.0, 1.05, 6.0, gl, cop);
     }
     vec3 skyC = col;
+    vec3 cBB = vec3(-1.0);
     vec3 cTr = vec3(-1.0);
     vec3 cL2 = vec3(-1.0);
     if ((y > 0.2)) {
@@ -5082,25 +5616,48 @@ void main() {
     vec4 cz = vec4(col, -1000.0);
     cz = zdraw(cz, treeRow(col, p, 392.0, 56.0, 0.35, t * 4.0, 3.0, 0.50, 0.15, t + 1.3), 392.0);
     cz = zdraw(cz, treeRow(cz.xyz, p, 408.0, 110.0, 0.63, t * 4.5, 5.0, 0.40, 0.06, t + 0.7), 408.0);
-    { vec4 aa = uU[2]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 408.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.8 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.5, 12.0, 10.0, 0.0), vec3(0.93, 0.93, 0.91), vec3(0.12, 0.12, 0.13)), gq); }
-    { vec4 aa = uU[3]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 402.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.7 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(14.0, 6.5, 9.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.5, 12.0, 10.0, 0.0), vec3(0.48, 0.30, 0.17), vec3(0.93, 0.92, 0.88)), gq); }
-    { vec4 aa = uU[4]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 395.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.65 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
-    { vec4 aa = uU[5]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 397.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.6 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
-    { vec4 aa = uU[6]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); float gq = 413.0 + az; cz = zdraw(cz, ani3(cz.xyz, p, gq, 0.75 * ((gq - 372.0) / 36.0), actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 6.0, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.8, 3.0, 11.0, 0.0), vec3(0.93, 0.92, 0.88), vec3(0.18, 0.15, 0.14)), gq); }
-    // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    { vec2 wc = wanC(aclk, 0.05); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 15.0, 0.05, 392.0); float wx = wanX(wc.x, 15.0, 0.05); cz = zdraw(cz, ani3(cz.xyz, p, 392.0 + wz, 0.66 * ((392.0 + wz - 372.0) / 36.0), wanH(wc.x, 15.0, 0.05), wx, wc.x * 4.0, 1.0 * (1.0 - lk), vec4(15.0, 6.5, 14.0 * (1.0 - 0.8 * lk), 12.0), vec4(3.4, 9.0, 1.0, 0.0), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), 392.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.30); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 11.0, 0.30, 396.0); float wx = wanX(wc.x, 11.0, 0.30); cz = zdraw(cz, ani3(cz.xyz, p, 396.0 + wz, 0.64 * ((396.0 + wz - 372.0) / 36.0), wanH(wc.x, 11.0, 0.30), wx, wc.x * 4.5, 1.0 * (1.0 - lk), vec4(11.0, 4.8, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4(2.6, 3.0, 2.0, 0.0), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), 396.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.62); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 9.0, 0.62, 400.0); float wx = wanX(wc.x, 9.0, 0.62); cz = zdraw(cz, ani3(cz.xyz, p, 400.0 + wz, 0.74 * ((400.0 + wz - 372.0) / 36.0), wanH(wc.x, 9.0, 0.62), wx, wc.x * 5.0, 1.1 * (1.0 - lk), vec4(8.5, 4.2, 6.0 * (1.0 - 0.8 * lk), 3.0), vec4(2.4, 3.0, 3.0, 0.0), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), 400.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.78); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 12.0, 0.78, 403.0); float wx = wanX(wc.x, 12.0, 0.78); cz = zdraw(cz, ani3(cz.xyz, p, 403.0 + wz, 0.64 * ((403.0 + wz - 372.0) / 36.0), wanH(wc.x, 12.0, 0.78), wx, wc.x * 5.0, 1.0 * (1.0 - lk), vec4(12.0, 5.4, 10.0 * (1.0 - 0.8 * lk), 7.0), vec4(3.2, 7.0, 5.0, 0.0), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), 403.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.48); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 8.0, 0.48, 411.0); float wx = wanX(wc.x, 8.0, 0.48); cz = zdraw(cz, ani3(cz.xyz, p, 411.0 + wz, 0.74 * ((411.0 + wz - 372.0) / 36.0), wanH(wc.x, 8.0, 0.48), wx, wc.x * 6.0, 1.3 * (1.0 - lk), vec4(9.5, 5.6, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4(3.3, 3.0, 4.0, 0.0), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), 411.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.90); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 10.0, 0.90, 414.0); float wx = wanX(wc.x, 10.0, 0.90); cz = zdraw(cz, ani3(cz.xyz, p, 414.0 + wz, 0.62 * ((414.0 + wz - 372.0) / 36.0), wanH(wc.x, 10.0, 0.90), wx, wc.x * 4.0, 0.9 * (1.0 - lk), vec4(10.0, 6.2, 14.0 * (1.0 - 0.8 * lk), 15.0), vec4(2.4, 3.0, 6.0, 0.0), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), 414.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.12); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 14.0, 0.12, 418.0); float wx = wanX(wc.x, 14.0, 0.12); cz = zdraw(cz, ani3(cz.xyz, p, 418.0 + wz, 0.64 * ((418.0 + wz - 372.0) / 36.0), wanH(wc.x, 14.0, 0.12), wx, wc.x * 4.2, 1.0 * (1.0 - lk), vec4(13.5, 6.0, 13.0 * (1.0 - 0.8 * lk), 10.0), vec4(3.2, 8.0, 7.0, 0.0), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), 418.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.55); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 22.0, 0.55, 421.0); float wx = wanX(wc.x, 22.0, 0.55); cz = zdraw(cz, ani3(cz.xyz, p, 421.0 + wz, 0.76 * ((421.0 + wz - 372.0) / 36.0), wanH(wc.x, 22.0, 0.55), wx, wc.x * 7.0, 1.6 * (1.0 - lk), vec4(8.5, 3.6, 6.0 * (1.0 - 0.8 * lk), 2.0), vec4(2.3, 10.0, 8.0, 0.0), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), 421.0 + wz); }
-    { vec2 wc = wanC(aclk, 0.40); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 13.0, 0.40, 424.0); float wx = wanX(wc.x, 13.0, 0.40); cz = zdraw(cz, ani3(cz.xyz, p, 424.0 + wz, 0.85 * ((424.0 + wz - 372.0) / 36.0), wanH(wc.x, 13.0, 0.40), wx, wc.x * 8.0, 1.0 * (1.0 - lk), vec4(4.8, 3.0, 3.5 * (1.0 - 0.8 * lk), 1.5), vec4(1.9, 1.5, 9.0, 0.0), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), 424.0 + wz); }
+    for (int i = 0; i < 15 + int(min(uU[0].z, 0.0)); i++) {
+      float gq = 400.0; float sc0 = 0.5; float hdv = 0.0; float xv = 0.0; float wph = 0.0; float amp = 0.0;
+      vec4 g1 = vec4(9.0, 6.0, 6.0, 2.0); vec4 g2 = vec4(2.8, 3.0, 11.0, 0.0); vec3 coat = vec3(0.93, 0.92, 0.88); vec3 acc = vec3(0.18, 0.15, 0.14);
+      float lk = 0.0;
+      if (i < 5) {
+        vec4 aa = uU[2 + i];
+        lk = max(slp, max(-aa.z, 0.0));
+        float az = actZ(aa.w);
+        float g0 = 413.0; float sm = 0.75;
+        if (i == 0) { g0 = 408.0; sm = 0.8; }
+        if (i == 1) { g0 = 402.0; sm = 0.7; }
+        if (i == 2) { g0 = 395.0; sm = 0.65; }
+        if (i == 3) { g0 = 397.0; sm = 0.6; }
+        gq = g0 + az; sc0 = sm * ((gq - 372.0) / 36.0); hdv = actH(aa.w); xv = aa.x; wph = aa.y; amp = max(aa.z, 0.0);
+        if (i < 2) { g1 = vec4(14.0, 6.5, 9.0, 3.0); g2 = vec4(3.5, 12.0, 10.0, 0.0); }
+        if (i == 0) { coat = vec3(0.93, 0.93, 0.91); acc = vec3(0.12, 0.12, 0.13); }
+        if (i == 1) { coat = vec3(0.48, 0.30, 0.17); acc = vec3(0.93, 0.92, 0.88); }
+      } else {
+        int j = i - 5;
+        float ph = 0.40; float v = 13.0; float g0 = 424.0; float sm = 0.85; float wm = 8.0; float am = 1.0;
+        g1 = vec4(4.8, 3.0, 3.5, 1.5); g2 = vec4(1.9, 1.5, 9.0, 0.0); coat = vec3(0.72, 0.66, 0.58); acc = vec3(0.97, 0.97, 0.97);
+        if (j == 0) { ph = 0.05; v = 15.0; g0 = 392.0; sm = 0.66; wm = 4.0; am = 1.0; g1 = vec4(15.0, 6.5, 14.0, 12.0); g2 = vec4(3.4, 9.0, 1.0, 0.0); coat = vec3(0.45, 0.28, 0.14); acc = vec3(0.12, 0.08, 0.06); }
+        if (j == 1) { ph = 0.30; v = 11.0; g0 = 396.0; sm = 0.64; wm = 4.5; am = 1.0; g1 = vec4(11.0, 4.8, 13.0, 10.0); g2 = vec4(2.6, 3.0, 2.0, 0.0); coat = vec3(0.70, 0.50, 0.30); acc = vec3(0.85, 0.78, 0.62); }
+        if (j == 2) { ph = 0.62; v = 9.0; g0 = 400.0; sm = 0.74; wm = 5.0; am = 1.1; g1 = vec4(8.5, 4.2, 6.0, 3.0); g2 = vec4(2.4, 3.0, 3.0, 0.0); coat = vec3(0.92, 0.90, 0.85); acc = vec3(0.35, 0.30, 0.25); }
+        if (j == 3) { ph = 0.78; v = 12.0; g0 = 403.0; sm = 0.64; wm = 5.0; am = 1.0; g1 = vec4(12.0, 5.4, 10.0, 7.0); g2 = vec4(3.2, 7.0, 5.0, 0.0); coat = vec3(0.55, 0.54, 0.54); acc = vec3(0.88, 0.84, 0.78); }
+        if (j == 4) { ph = 0.48; v = 8.0; g0 = 411.0; sm = 0.74; wm = 6.0; am = 1.3; g1 = vec4(9.5, 5.6, 3.5, 1.5); g2 = vec4(3.3, 3.0, 4.0, 0.0); coat = vec3(0.95, 0.65, 0.68); acc = vec3(0.85, 0.50, 0.55); }
+        if (j == 5) { ph = 0.90; v = 10.0; g0 = 414.0; sm = 0.62; wm = 4.0; am = 0.9; g1 = vec4(10.0, 6.2, 14.0, 15.0); g2 = vec4(2.4, 3.0, 6.0, 0.0); coat = vec3(0.93, 0.88, 0.78); acc = vec3(0.55, 0.42, 0.30); }
+        if (j == 6) { ph = 0.12; v = 14.0; g0 = 418.0; sm = 0.64; wm = 4.2; am = 1.0; g1 = vec4(13.5, 6.0, 13.0, 10.0); g2 = vec4(3.2, 8.0, 7.0, 0.0); coat = vec3(0.96, 0.96, 0.95); acc = vec3(0.08, 0.08, 0.09); }
+        if (j == 7) { ph = 0.55; v = 22.0; g0 = 421.0; sm = 0.76; wm = 7.0; am = 1.6; g1 = vec4(8.5, 3.6, 6.0, 2.0); g2 = vec4(2.3, 10.0, 8.0, 0.0); coat = vec3(0.88, 0.42, 0.12); acc = vec3(0.12, 0.08, 0.06); }
+        vec2 wc = wanC(aclk, ph);
+        lk = max(slp, wc.y);
+        gq = g0 + wanZ(wc.x, v, ph, g0); sc0 = sm * ((gq - 372.0) / 36.0); hdv = wanH(wc.x, v, ph); xv = wanX(wc.x, v, ph); wph = wc.x * wm; amp = am * (1.0 - lk);
+      }
+      g1.z = g1.z * (1.0 - 0.8 * lk);
+      cz = zdraw(cz, ani3(cz.xyz, p, gq, sc0, hdv, xv, wph, amp, g1, g2, coat, acc), gq);
+    }
     { vec2 wc = wanC(aclk, 0.85); float lk = max(slp, wc.y); float wz = wanZ(wc.x, 6.0, 0.85, 426.0); float wx = wanX(wc.x, 6.0, 0.85); cz = zdraw(cz, hen3(cz.xyz, p, 426.0 + wz, 0.90 * ((426.0 + wz - 372.0) / 36.0), wanH(wc.x, 6.0, 0.85), wx, wc.x * 5.0, wc.x, vec3(0.95, 0.93, 0.88), lk), 426.0 + wz); }
     col = cz.xyz;
     col = campfire(col, p, t, uU[0].w);
     col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0, t + 2.6);
+    col = billboard(col, p, t);
+    cBB = col;
     if (((p.y > 431.0) && (p.y < 487.0))) {
       vec3 rc = (vec3(0.23, 0.24, 0.26) * ((0.92 + (0.16 * noise2((p * vec2(0.6, 0.9)))))));
       rc = (rc * ((0.95 + ((0.10 * ((p.y - 431.0))) / 56.0))));
@@ -5111,12 +5668,19 @@ void main() {
       rc = mix(rc, vec3(0.88, 0.88, 0.86), cov((abs((p.y - 481.0)) - 0.9)));
       col = rc;
     }
-    col = carObj(col, p, uU[13].x, 455.0, 0.82, (-1.0), vec3(0.15, 0.32, 0.62), 1.0);
-    col = carObj(col, p, uU[14].x, 455.0, 0.82, (-1.0), vec3(0.95, 0.78, 0.15), 0.0);
-    col = roadsterObj(col, p, uU[21].x, 455.0, 0.82, (-1.0), uU[21].y, uU[21].z, uU[21].w);
-    col = carObj(col, p, uU[15].x, 478.0, 1.0, 1.0, vec3(0.78, 0.10, 0.10), 0.0);
-    col = carObj(col, p, uU[16].x, 478.0, 1.0, 1.0, vec3(0.12, 0.40, 0.70), 0.0);
-    col = roadsterObj(col, p, uU[17].x, 478.0, 1.0, 1.0, uU[17].y, uU[17].z, uU[17].w);
+    for (int k = 0; k < 6 + int(min(uU[0].z, 0.0)); k++) {
+      vec4 cu = uU[13]; float cgy = 455.0; float cs = 0.82; float cd = -1.0; vec3 bc = vec3(0.15, 0.32, 0.62); float kind = 1.0;
+      if (k == 1) { cu = uU[14]; bc = vec3(0.95, 0.78, 0.15); kind = 0.0; }
+      if (k == 2) { cu = uU[21]; bc = vec3(0.84, 0.05, 0.09); kind = 2.0; }
+      if (k >= 3) { cgy = 478.0; cs = 1.0; cd = 1.0; }
+      if (k == 3) { cu = uU[15]; bc = vec3(0.78, 0.10, 0.10); kind = 1.0; }
+      if (k == 4) { cu = uU[16]; bc = vec3(0.12, 0.40, 0.70); kind = 0.0; }
+      if (k == 5) { cu = uU[17]; bc = vec3(0.84, 0.05, 0.09); kind = 2.0; }
+      float rs = step(1.5, kind);
+      col = car3(col, p, cu.x, cgy, cs, cd, bc, kind, cu.y * rs, cu.z * rs);
+      if (kind > 1.5) { col = roadsterObj(col, p, cu.x, cgy, cs, cd, cu.y, cu.z, cu.w); }
+      else { col = carObj(col, p, cu.x, cgy, cs, cd, bc, kind); }
+    }
     if (((p.y > 487.0) && (p.y < 509.0))) {
       float sl = fract((((p.x + (t * 12.0))) / 46.0));
       vec3 sw2 = mix(vec3(0.70, 0.68, 0.64), vec3(0.62, 0.60, 0.56), clamp((((p.y - 487.0)) / 22.0), 0.0, 1.0));
@@ -5162,24 +5726,28 @@ void main() {
     col = lawnScene(col, p, aux.y, aux.z, uU[29].x);
     { vec4 aa = uU[12]; float lk = max(slp, max(-aa.z, 0.0)); float az = actZ(aa.w); col = ani3(col, p, 530.0 + az, 1.0 + 0.016 * az, actH(aa.w), aa.x, aa.y, max(aa.z, 0.0), vec4(9.0, 4.0, 7.0 * (1.0 - 0.8 * lk), 3.0), vec4(3.0, 7.0, 12.0, 0.0), vec3(0.66, 0.42, 0.18), vec3(0.35, 0.22, 0.12)); }
     vec3 cBird = col;
-    for (int i = 0; (i < 5); i = (i + 1)) {
+    int nU = int(min(t, 0.0));
+    for (int i = 0; i < 8 + nU; i = i + 1) {
       float fi = float(i);
-      float rk = floor((((fi + 1.0)) * 0.5));
-      float side = ((((i % 2)) == 1) ? 1.0 : (-1.0));
-      float bx = lane(t, 24.0, (0.22 - ((15.0 * rk) / 960.0)), 1.0);
-      float by = ((30.0 + (sin((t * 0.35)) * 4.0)) + ((side * rk) * 8.0));
-      col = birdObj(col, p, bx, by, 0.95, 1.0, (fi * 0.9), t);
+      float rk = floor((fi + 1.0) * 0.5);
+      float side = ((i % 2) == 1) ? 1.0 : -1.0;
+      float bx = lane(t, 24.0, 0.22 - (15.0 * rk) / 960.0, 1.0);
+      float by = 30.0 + sin(t * 0.35) * 4.0 + side * rk * 8.0;
+      float bs = 0.95; float bd = 1.0; float bph = fi * 0.9;
+      if (i == 5) { bx = lane(t, 33.0, 0.70, -1.0); by = 346.0 + sin(t * 0.6) * 10.0; bs = 0.55; bd = -1.0; bph = 0.5; }
+      if (i == 6) { bx = lane(t, 41.0, 0.25, -1.0); by = 328.0 + sin(t * 0.9 + 1.0) * 8.0; bs = 0.45; bd = -1.0; bph = 2.2; }
+      if (i == 7) { bx = lane(t, 29.0, 0.88, 1.0); by = 368.0 + sin(t * 0.7 + 2.0) * 9.0; bs = 0.50; bd = 1.0; bph = 4.0; }
+      col = birdObj(col, p, bx, by, bs, bd, bph, t);
     }
-    col = birdObj(col, p, lane(t, 33.0, 0.70, (-1.0)), (346.0 + (sin((t * 0.6)) * 10.0)), 0.55, (-1.0), 0.5, t);
-    col = birdObj(col, p, lane(t, 41.0, 0.25, (-1.0)), (328.0 + (sin(((t * 0.9) + 1.0)) * 8.0)), 0.45, (-1.0), 2.2, t);
-    col = birdObj(col, p, lane(t, 29.0, 0.88, 1.0), (368.0 + (sin(((t * 0.7) + 2.0)) * 9.0)), 0.50, 1.0, 4.0, t);
-    // ---- 5 more bird species (time-driven) ----
-    col = birdSp(col, p, lane(t, 14.0, 0.35, 1.0), 95.0 + sin(t * 0.25) * 26.0, 1.0, 1.0, 0.0, t, 1);
-    col = birdSp(col, p, lane(t, 36.0, 0.62, -1.0), 190.0 + sin(t * 0.8) * 12.0, 0.85, -1.0, 1.3, t, 2);
-    col = birdSp(col, p, lane(t, 52.0, 0.10, -1.0), 140.0 + sin(t * 1.3) * 9.0, 0.8, -1.0, 0.7, t, 3);
-    col = birdSp(col, p, lane(t, 70.0, 0.45, 1.0), 255.0 + sin(t * 2.2) * 28.0, 0.7, 1.0, 2.1, t, 4);
-    col = birdSp(col, p, lane(t, 20.0, 0.05, -1.0), 60.0 + sin(t * 0.4) * 8.0, 1.0, -1.0, 0.4, t, 5);
-    for (int j = 0; j < 4; j = j + 1) { col = depthBird(col, p, t, j); }
+    for (int i = 0; i < 5 + nU; i = i + 1) {
+      float sp = 14.0; float ph0 = 0.35; float dr = 1.0; float by = 95.0 + sin(t * 0.25) * 26.0; float bs = 1.0; float bph = 0.0;
+      if (i == 1) { sp = 36.0; ph0 = 0.62; dr = -1.0; by = 190.0 + sin(t * 0.8) * 12.0; bs = 0.85; bph = 1.3; }
+      if (i == 2) { sp = 52.0; ph0 = 0.10; dr = -1.0; by = 140.0 + sin(t * 1.3) * 9.0; bs = 0.8; bph = 0.7; }
+      if (i == 3) { sp = 70.0; ph0 = 0.45; dr = 1.0; by = 255.0 + sin(t * 2.2) * 28.0; bs = 0.7; bph = 2.1; }
+      if (i == 4) { sp = 20.0; ph0 = 0.05; dr = -1.0; by = 60.0 + sin(t * 0.4) * 8.0; bs = 1.0; bph = 0.4; }
+      col = birdSp(col, p, lane(t, sp, ph0, dr), by, bs, dr, bph, t, i + 1);
+    }
+    for (int j = 0; j < 4 + nU; j = j + 1) { col = depthBird(col, p, t, j); }
     col = mix(cBird, col, 1.0 - slp);
     vec3 preW = col;
     col = mix(col, (vec3(dot(col, vec3(0.30, 0.59, 0.11))) * 0.8), (rainA * 0.4));
@@ -5189,7 +5757,7 @@ void main() {
       float f = (mix(0.50, 0.95, depth) * ((0.80 + (0.45 * fg))));
       col = mix(col, vec3(0.80, 0.83, 0.86), clamp((f * fogA), 0.0, 1.0));
     }
-    if ((nt > 0.001)) {
+    if (nt > 0.001 || fogA > 0.02) {
       float nIsSky = (1.0 - sstep(0.02, 0.08, length((preW - skyC))));
       float nClr = (clamp(((skyC.b - skyC.r) * 2.5), 0.0, 1.0) * ((1.0 - ov)));
       float nWarm = (sstep(0.88, 1.0, max(col.r, col.g)) * sstep(0.25, 0.5, (col.r - col.b)));
@@ -5213,8 +5781,10 @@ void main() {
       nc = nc + vec3(0.85, 0.85, 0.75) * clamp(nL.w, 0.0, 0.85) * 0.10 * nIsSky;
       vec4 cpL = campLights(p, t, nt);
       nc = mix(nc, col * vec3(1.0, 0.70, 0.42), clamp(cpL.w, 0.0, 0.9) * (1.0 - nIsSky)) + cpL.xyz;
-      nc = nc + nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3(0.0), p, t, 2.0)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
-      col = mix(col, nc, nt);
+      vec3 nE = nL.xyz + (mtnLights(p, t) + cabinLights(p, t) + cabinDrive(vec3(0.0), p, t, 2.0)) * (1.0 - sstep(0.02, 0.08, length(preW - cL2))) + trainLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cTr)));
+      vec3 nB = billLights(p, t) * (1.0 - sstep(0.02, 0.08, length(preW - cBB)));
+      nc = nc + nE + nB;
+      col = mix(col, nc, nt) + (nE + nB * 0.3) * fogA * (1.0 - nt) * 0.8;
     }
     float nW = 1.0 - 0.45 * nt;
     if ((rainA > 0.01)) {
@@ -5250,7 +5820,10 @@ const QS = new URLSearchParams(location.search);
 const IS_MOBILE = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 // ?gl or ?renderer=webgl skips WebGPU. Phones / tablets use WebGL 2 by default: some mobile GPUs garble this large
 // WebGPU background shader into blocky tiles, while WebGL 2 draws it fine. ?renderer=webgpu forces WebGPU anyway.
-const FORCE_GL = QS.has('gl') || QS.get('renderer') === 'webgl' || (IS_MOBILE && QS.get('renderer') !== 'webgpu');
+// renderer preference from Settings > Renderer: auto (WebGPU + self-test, WebGL if it fails) / webgpu / webgl; ?renderer= overrides
+const REND_PREF = QS.get('renderer') || (() => { try { return localStorage.getItem('breakout-renderer') || 'auto'; } catch (e) { return 'auto'; } })();
+const GPU_BAD = (() => { try { return REND_PREF === 'auto' && localStorage.getItem('breakout-webgpu-bad') === '1'; } catch (e) { return false; } })();   // this device failed the WebGPU self-test before
+const FORCE_GL = QS.has('gl') || REND_PREF === 'webgl' || GPU_BAD;   // WebGPU first on every device; WebGL 2 only if WebGPU fails (or ?gl)
 let canvasClaimed = false;   // a canvas keeps the first context type it was given, so after a failed WebGPU attempt WebGL needs a clean one
 
 async function initWebGPU(canvas) {
@@ -5287,34 +5860,208 @@ async function initWebGPU(canvas) {
   const ubuf = device.createBuffer({ size: 32 + 28 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const dummy = device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.TEXTURE_BINDING });
+  const adBmp = await createImageBitmap(await adImage());
+  const adTex = device.createTexture({ size: [adBmp.width, adBmp.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+  device.queue.copyExternalImageToTexture({ source: adBmp }, { texture: adTex }, [adBmp.width, adBmp.height]);
+  const adView = adTex.createView();
   const mkBind = view => device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }, { binding: 2, resource: view }, { binding: 3, resource: sampler }],
+    entries: [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: ubuf } }, { binding: 2, resource: view }, { binding: 3, resource: sampler }, { binding: 4, resource: adView }],
   });
   const bind = mkBind(dummy.createView());   // used when drawing the background itself (it must not sample its own target)
 
+  if (REND_PREF !== 'webgpu' || QS.has('mkref')) await gpuSelfTest(device, pipeline, buffer, ubuf, bind, format, ctx);
   return { api: 'webgpu', device, ctx, pipeline, buffer, bind, mkBind, format, ubuf, data, MAX: MAXI, FLOATS, frameN: 0 };
 }
 
+// WebGPU self-test: some phones compile the big background shader but draw it as garbage (blocky corruption).
+// Draw one fixed daytime frame (t = 5 s, clear weather, no actors) into a hidden texture as big as the canvas,
+// read it back, average it into 40 x 30 cells and compare each cell with a reference picture rendered correctly
+// (GPU_REF, made with ?mkref). More than 6 % of the cells off by > 0.12 -> corrupted: throw so init() falls back to WebGL 2,
+// and remember it for this device ('breakout-webgpu-bad'). Settings > Renderer can override.
+// billboard / van ad picture (the person's night-city photo, cropped to the screen shape, 320x120 JPEG)
+const AD_B64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCAB4AUADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDwIikC1Jin+UdjMBnAzXsHniIhOfpTGTFRLqNxbq58qMh1KncucZ9PepRrUNxaQ2zWkcbxsxadc7nBxgHtgf1rOU7M2hBSW40ikxV7Ure1t7hks7r7VDgFZdm3ORzx7HiqeKtO6MpKzsJiqWpL8ifU1fC1T1IYRPqayxP8NmlH40ZY4FOtf+PlP+ug/lQRjFLac3SD1kH8q46L0RvU3Zs4oxin7R2pCtemcY3GaMYpwFGMUgG4oxTsUdaAG4oI9KfijFADNtBFShM00imFiPbSbakxQRQIZjtRj1p2KCtACYrAvv8Aj8l/3q6DFc/f/wDH5L/vVyYz4UdGH3Y5T/oh+hrS03/j1H1rNX/j0b6GtTSxm0B96nD7oK2xYx7UYp22jGK7jlJrGS2hu4ZLtpVgRwzmIAuAD2B4z9aki1O0TVbu+jspblVn8+IyNsKgNkbtvHNRWl1c2V1FdWjiO4hcPGxAOGHfBrT1Gy1LRWae9u5FbVYPtM0RhZRKPMztOQOCRnI4rlrXvY3p2sdD4u+JV38Q9MljnsbazaC1wztcuTMfMDcA8Fu2PQV5/cWrLpsU32baDIy+cGzu4HGO2P612djdSXPhXXLi18K6ZcWUdzGz3RVt1vnoq/N0P41j+H9Jgks/t+p6Nq0+mBn825svurgYA5GOCRWdlEpNsyUH7pPoKUCppRAXP2USeRn5PM+9t7Zx3pmK7o7HO9xtV78ZtHx1GCPzq1tz9ajnjLW8g65UipqK8WioOzTMGc7kJxUdsPkepZB+7ye4qK1P3x6ivFPSR1RGOa7/AMG+IPD8uiGwh8GTahqUID3Nw16EWVC3A2ntnFcrpugnUrK5uv7S020EPGy6n2O/yk/KMc9MfWs25t7LS7W5icpeXCmMrPbzEx7WGSDx1FepVqJOxwQi3sd7408a6dd+E73SYvAVhpTieMNdJKpkjYdhjrnFeTeWWG6Lc3UkAZ2gVPqU1rc3Be0gkghOP3bybznHJzS6RqN/ppuG0+R42mgkhl2qDmJvvA8dPesuZvVlKKWxfiyYk+lLtogH7lCfSn4rrWxkxu2qWqD5I/qav4yapatwkf1P8qxxP8NmtH40ZLdvpTrLm8j/AOug/lTW7U6w/wCP6L/roP5Vx0NkdFTdm/tpNuamVNxxUmowppt21s80MjLj5onDqeM8EV6V0tDiUW1dFQqaCtT7QVzmmFeaYIi20u2n7aMUgGAU5VycUu3mpoUPLdl5JNAG9oPhXXLmWK6tdEuruIfNzbMyMD+GCKxdS0q80y5aC+tJ7WXr5csZQ4+hr06y+KckPg1dDTxRq0N1GiRWyJGEhjAIwC/UAc81SPgXW/Gmnxa1ceI7HULhwdqveK0ixjJwQTkHIPFQpO+o+bSx5mV7YpuKmkjKOynqDimba0JGY5ox7U4jmlxQAzFc5qAxeS/71dNtrmtQ/wCP2b/erkxnwo3w/wAQL/x6t9DWrpXNoPqayl/49T9DWvpAzZj6mpw26KrbFnGKMU/bxRiu45C3ostrbatZzXpjFtHMrSeYDt2g99vP5VPr+sah4q8R3U4e5v7SN2SEIGZUh3cKueQOe/rVSx0y41i8t9OtY3knuZFijVRkliewrr/DPwl8VXerS6c0k2nQBpQ0jHAIRlDcAg8Eg81z1V71zWEtLDz4C8XR6DrQsvDmo2unSPG2yeLMnB7EYrm4LfVbLTI7DStZvma73x3enxxyKInB+6eobOM8eldhqlpJZ+GPFmzxBPqUtjcRRife4ydxBxl+n4GuH8Oalf8Ah26sfEElvLNbLO4X98U8xwuCMg5BAbrWMtS4d2UURlRQwO4DBzS7af5vnjzQu3eScZzjn1oC5rtjsYvcYBQUyCD34rVg0HUZ7JL6OxuHtpJDEkyoSrOCAVB9eR+dVbuznsriS2uInimiYq6OMMpHYii6eg7NanKSps3JwdpK1VtjiYjHUGtHUI9l5MoBAJB/Cs6Li5UepxXj1FaTR6EXdJnVXMTPGxCsQF7DpWT9olSOSASMI3ZWZQeGI6Z+ldro3i+78OW99ZQW1lMl7EVfz7dZGHBHBPTr2rkLSwvNRkn+zQNL5a7324+Vc9a76rVzip3ZveGtL0HVbRjqepWelyQMgBnWR/PBJyfl6Y4rNltVsA0unarDIZPOjdY8qRGMevUMD09qsTWN7beHLVbnTJFF9Jvtboy4DICQVC/Xuax+RELUwoHV2JcfeJ6YJ9Kwjvc3e1jXtlzbof8AZqTbS2qkW8YI5xT9uT0rvjscj3I9vNZ+tcRRfU/yrU289KzPEHyww/7x/lWeIX7tmlH40Y+eBT9P/wCP+L/roP5VEhyKn0xd2pQgDJMo/lXDR2R01N2dKAcioLTW7u0ZLaCSKMecDukjUhST1JI6V0vh3wfrPiu4lttHsJbyWFN8ipjKjOM8+9Ubd7TwvqUFlqenQtqFtqam5S4g3lEUgFeuDnnI9q76zsjkpvXQuax8RfEtmb3QptQ0y8tpAYnltrWIpICP4G2g/iK5yBjLEGI5rYOqaM/j25vLtGGl+fKyJHbL8qnOB5ZOBz2rJtAGgyOhY44x3qKLexU0twxRtqQrSYNbEDQKuyajZ21hZhrKzkmhufMdndi0qcfKy9Nv05qqBVOW3W51S3hfdsdlViuBgE46ngVFVaXKg3expX/iJtc1k3cVrZWcqOgt4baHEfB447/j1rNvr24mlEjB0kYEuw43HJ5AHQVfuo7nQvEdxZWUsiS28wSF96naQ3BJHBrpLDRfGLR2mtRXNkyLZl0aSeNisRZl5U9DndxXNz9TTlOTiBaFGJzkZpSDXeRfB/xQ3hmHXEt7aSza1+1ZS4QsExnJXOenauIZcHFdkWmtDB7kW3NAWphGT2NWLmwe0WFnaNvOjEi7GBwCSOfQ8dKLq9ilBtXKe2uW1IYv5h/tV1u3Fclqn/IQn/3jXLjPhRth/iGr/wAerfQ1taMM2Q/3jWMv/Hq30NdB4diSS0jDzRRhpCpZzwvTk+1Rh3Z3KqRclZE+MUmKtXNuIZNokjkGAd0ZyOahEdd6d1c5ZRadmQzTSW0fnRSPFIhDK6EhlPqCK1PCes6nFNf3KXXmvFC0waf5yTuU/wAXrgZ9agtLCa/uI7aAW++RgB9oYLH+JPapbXWNS8E6jq9nb3MCyzwyWcxtCroQSMgEjpx1Fc1bVlwJbS/mu9A8QXsywmSSeOViUXqWJ4GOB7Cq2oeJRfaJNA1hpis935okji2SKNmCABxt4H41f07xLcv4F1/TZVmk+0zRSlxgKMHkHjvn1rJ0PTNHvo86rrX9nLl8Zt2kGQvHT1PFYtLdmifYgtBm2jPtVuKBnOdjMoPO0UyKNI41WKUSoBw4BAP511fg/wCKGveAILuHS4rSS3uCrSCe3EmGwQDk9PpXZzWjcxtqV7zQb6Lw9e6np9xqg060u444xI+1cuuScD+LKjke1cxDdNNdP9ted3fJLNyxf3z716X41+KOp674Ig0h9OvrSWWWC5nnJxHKTn5lULgKTjHNc7431yDWr+387Tb5bi2gS3FwzfI7KTub7o4NcsalpWR0W0uzgtbh2zpID99SMfSsV/lnRvcV0euRE26PjOx/0Nc5cfK4I7GufEK1Q1pO8Duba41O8uJXt/sZZ7Zo3+RBhcZPXofcc1J4Tk1uzuzFZxWoa6s2ZTMkZzGM85boevvVKIXBlktdM8yZZk+ZTECx45/rU1l4x1zT7hXtboo62P2Mbo0P7rB45H69a1qJsyhZEOpeKNVuNDt9KmkgNlEQYwIk3jDE/eHPXNHhXW7XQ726uLyOaRbi1lijMYXKu3QncCMD2qjbyx/2aZI7W4+3CZSk6n92o9CMdaXUrq4n06yjuGkPleZjcRj5jk4GPWpVtkV5mrF+9iEudxfLE4x1q3Y2YubqKFnWMSOqF26Lk4yap6cXMNvGkZkLLnAGSR9K6vxBPoeiTafLoC311FPBi4Go221d56hD3HvXdGStY53HXXY7ib4E2IKiHx14dkGCXJlCkHHYZ5rwzxfALUpEHVwsrLuXo2O4rqImhXUTfrb2n2fzin2baW25X+71x+Ncr4tOYoT/ALbfyqKq/dPW5VNPnTMCM8Gp9NuZLPUobiFtkkcqsp9CKrQdDUtqdt7GcBsSKcEZBrip7I6Jbs76P4ga5pbeXp9wtnJOoEzJGFL5OeT6Z5rG1SefW/EzDUbiEXE1yFkuIV3LyRkgDr+HWtbSNJi8ZarqctxJZae8UBnRPMW3j4HIAb27CucMi6Ze2ktuwaaHZKxJDLu68Y7V0Tk2zCCSWiLs0KHV3067u1ihs/MjSVrYoz45GV65PvWnbadbReHrK8TUIpbiaSRXtQp3whcYYnoQaR9Z0a9u5NUuUvzrjzCctFs+z7t2funnGO1adppOtal4ek1y6khGlWzvIimRFb53+bag5PNFGTT1KqJNaGRHbPM22NSx64AqN4GjOGBB9DXQ+B/Hln4O15tSGmx6iuxo1iuANozjB+tM8Z+Lo/Gmsz6oumRafKzJH5UPCAAenqa673OfZ2MAJ7VTupWtbmN43dXJX7vbBzmuk0m0ee3uTsgkVY2yJjjyz2I9+K5nUVf7YhBIXCk8+9Yzd0zVK1mTXF1dS+JJGivZ3mknGZ5CFZjngnt1rdjt9f0y2jlj1ixCT2m4qJVYqm5vlIxwc5/OsfTbdLrxbHDPOvlvdJvmDqDgnqDjH6V6Ppdlotr4U1Ka51C8eZ4ZfMWGeAhl80hRgjOeMmuWTsaxVzzaHVZn+zxQPNFHsCOvmkhj3OPQ+lTlcnms+ymupbiNI1JVmTgJkZHA6Vvz2V5J9pu3h+SEBpWVdoTPt/SuqnNW1MXC+w3TYGnaYf2tbaasELzhp84kYD7gwDyelU7U20ttfSy3F1JNFCkkPkxgoGLYIkJ6DHcd66rRI4INE1u/jvDHb3FhNDFEsq+azAqTvXB+X8q4Ke9M9ySryFWiSMlyM8D27VDd5aGqdo2ZojLgMRgkZOBXIatxqU/++a726gYCF/LiQNEhAjUgHj371wWr8alcD/bNRin7iCj8TIwf9FP0NaemoDYlsnKk8A1mD/j2P0Ndb4AtvD15eRWviBryOGYlEkgdECscYLFui1lSdip6l7wzol94guLbT9OtnubuckJEvVu/8qsyaR9iuZrfUPNtpIZfKkXZkqR1H1o0uOe0tBf6TJMr2BzLMHAKMWIXaQckYx0qUTSs12Jt1yGlQhyxAEh6kg8njIru5046GEY8s7syNQVYy32ctKoYbCy8tz3FP8PaXBrN7qDajDqHlQQyTn7DAjFSMZ3AkAL9K0PFlsNOv7omO2fZOMRR/wCrIB6cdqj0Px9qOmG+trKy0m2hvXYsHthJsBI+VSeQBisZMqS3sT2t/exeD/EenaVF5mlPLG0kk0SCQAHC5PUHntXKLMZNOS1CuxSVpDkjbyAPr2rthDFrXh3xVql7qVvb3Hmo5tobPCuSeMEfcB9K5nQfEOr+H7S4OmXHkxzhopMqrBgRgjkehqW2wirDbJf9Fi+lb1o1yPBviGNLWSWEtbs8o3bYsMeTjjvjmqPh+3ivHgimFwynJf7PHvYD1Aq5ZaRc6lpOrNCNPSCMDdNcyMjrtG7C9snHetKkvdJgveLOqXWo3Xw4sbgaYYraK4EH2tcnzNp+UFi3Y9BjFYeo+LNX1d7S0u5WVbYNEQCcuC2TuyeTUc1teapoa362cUVnayR2zPCNu5yCcsM8sQOtbM+raV9nt9JtrO0M6B4/OktNsrOXGMtuxnHeuWKs9jdu63MK+g8+0lQjJ2kj6iuQuhkZxjviu/mtzDJJHJjdGSrAGuHv4TDLLEQAUYr9K0xcdpIWHe6Z3WsNpVu80dpp+o2N6oUIWugRHgfPuAHOe3PFUNL0jUPFOora2Rmu5I7PdJwqGONRzjJGQB+dc/NNMr7mud5IzkE8/nXTfD/XrTRr3Upr5BKZ7CSCAPEsg3kcZz0+tKo9LomC1syhp+u6rpFlHDBd3C6eLlJWhjkC5ccg/X3qnfXd5rE8jD7ROql5AjfMyKTkk4H5mt+x8SadpXhKCG1YnWYrxLlVe0RoxtPGXPJHt0rn9R12/wBRuJLyZ44pZDJvMCCPdvOSMDt7VEWy5JG14WMS6laeYXVMN8yhiR8p7LzVqfW9T1CLTbW5vp7i0tnVYY5CSkfPQD6fzpfAum3Oq6taxWKF5xE8mFmETfKpyQx4qKO4vf7LhtRJI0Ud0XSMAYEhA5HcnAroilczk21Y2L64SPWL4Qo8dy0+YngYxhOP7tYHxC8P3mi6bpc15G0Zu90io4IYD3BFdItzZy2zpqrXFpcG5MrXWGc5C8Ap65xz2rE+Kni7VfFFrph1HUbm+FuNkbTgfLxyBgUVF7jsOL95HB2/KmpIP+Ppf98fyqK2+6frViwi8/UYoyyJvlVdznCjPcn0rlhsjWW7Ol0FITc3Es0zI0MTOgNuZg5xjBx0+tZM80MgYwwLCRtHDH+tdJp13Jo91qyWF8kQ+yNE7CUATDgEKcfN9KoG105n+2JPYOTsAslEhJO3nn1yOee9bS3Mo7GdCId0BRJhMdwkcsCrHPGB24rR020hvJlt5JvIIjkZTtJ3sOi496oRqkOprLPbCOMybjAMrxn7vqK2je2H2+0uoLGWyjXfvy7Nu69PpkVSdmS9UR6LBDLqltZvdW1t5rMjS3AwiAjqfSoNJu/sOortVJylwjKw+YHB/u/xA1Hb35tr1LqF2DYIBKhuoI70WcH2S7VLn9xLFMhYDJcDrxjirWgtzvPE3il9W+1ma1traSS4GY47MREnOcf7Nc/8R/EH/CV+J0uYrFLMLDFAkKhRjbxzt4znvWjf276hoOo6k2oRSKl2HEU0mJZMjG7aeT+dctcsLaYKGD+ZGhIUY2nOcHP9KGlFaDc3NpvoQxh9N1rE0IDwSrvXO7GDz061oDUJ7OW6S2t2minUkMykZGTzjNVrdbyXxOBbGDz3uU8tifkD7hjlu2fWu7Go+NtPtmu5JtL8tbUplfJb93ucHj1zu/SsZOxSOJ0u4vDqdk2lSfY5E2NvVtoV1x8/4GpdVnk1C+LXmo3Uk1z5j3EsnAkYE4I9c4qKxsl0vxLZwX58qNHR2KyD5QQCDkZ9RWvd6O2tWcN1e6/ZQrDG6wxzuS5UMx4AHc+vrVRV3oKTsjAsEkOnXFxE54UJKN4U4PYc5NRQXvlW8tsbeCQyqg8x0y8YBz8p7Z71reBfCGoeMNSltdOSNvs8DTyb5FTCDrgnqa19T8ENb3TXdpgWIg3qbiePe20DcMKffiqnOMdyqNGdS/IrnR2ngy5vmC3DwWsK6YLhWEm4SFIwcAvjk56CvE9eVRq90Fzt8w4z1r2/xRrFnrsmj/Ylv5zDZRxypcMCu8ADjHReK8V8UW8lnr99BMEEiSkNsbco+hrLEfArlUr8zKa/8ep/GtPSS4jiVYhLmQYjIzvPYVlp/wAep/GtbSonkt02sEO4gMTjmppBM2Y3SIqqwyRnjzVJ5Vs8gegrt7PRptbsdZ1G2tZHa1mtgpQEn5iRk46n1NcbDA9ols99bMguIi0bM3BGcb/wOa665ieDEel61FqJSQSM9srrghRhuQO/H1FdMbNWRlJNO7MzWoJbnxa8E4NzI96qSK4zv5GQen9K5zUIrO3129E1qVgWeRViiwhXB4HU8V0Xi+2uoL65t9ailttQeVGcOMfe5LMT69a59NIRr2S1IkkA3uJYfnV1UZyMfzqZLUfNdGroDWw8GeJVeItOXgMbeWG2/Nzls8fka5zS4bSWVBfXM1vCS+XiTcc7TjjPc4FdL4X06TWbTVtF0qJp7q9liW2i+Uu5z09c/SrXh74X3Woadq1xqbXNjJpyM4QRB9+0kODzxjj86mTSFFNlzwZc33hXSbfxPp96sTuZLN0jOHXcPUjHSsSC8u4tO1zTUFo0dzEJpJJfvLt5+U/3j096l0++M/h2DSBPN5azPceWRmMHGAfqatX13dW9rq2k6dfQwWXkCSdRKpjuGUDO0kZJPYDFXU+AKa94muNXtz4WNtCI5IRLbyTxhVKGQJgHjBHuKyNVOj32rRGyeSNpDhk8gIqPnp1PHvVaews7bw00k6ym9Nym145lMXl7M4K9c+9avhfV9Jt/FujyxSxrDaXMYie6hAXaGzmXHXvWMVqaSdlqWU8MXh/tGWKP7RZ2OPOuI+UBI+UZ9zXBeIykl75qQ+UsiAEA5ywGCfxr1z4gWOqW+pa1dmE20V2FudsAKxFGOVI9vSuF1/SopvBUGotrVi89vdMi2Az52GAJfpjHHr2roxELwMaNT3tTlfMuJ42JzKscYUkrny1zx9Ku2VxB5M8R04XBaDYr7mzG2c7wB+XNXdRtdP8AsrR2UcX2h0DkRu2FUDJ5PBrOttbvrG3EFtOYY2BVtgGWB6gmua9zZabk1lBYTxWSOkpmafbL+9CAp7E8A+5qfV9Lt08hdLhndzHI8y+asxUKx5+XoAMdfrT01jVNR0Ky0KO0tpIknAhYQL5hYnO0v1OSe9ZxnvdLvpoxLJZXG2SGYR/L1OGTjt2qVe5Wh0+j21ldWVlGt2sL/Z3lmaX92FYE4VW75GKotcNbXMclrK3mxMHDIeFI759ah06dXso4ZXUnYVBOfkGf1rS8N+L7/wAJW2pwWb2Msd8v2aZZoRIzKOcrnpXSttTGUrfCtS6fEkOvyQWuox3yqHee4dX8zcxH3gp6e9cz4x1UX1laQrGiJExwyjBIxirPibxBc+INXbU544oHlRQVgjEa4AxwB9Ky/E1wLi0sNqhQibcDufWlJJU2kWpuUk2Y9r9xvrU1oB9tjz/z0H8qhtfuH61a0zyTqcIuXdIfNG9kXcQMdhXNDoaPqbUFi088y/MPl3L8v3v8KltJU0a8g1C3lNwYGR0K5j2yDnH4etXFvpLGC5g8tWjuISYnfKsBnqMVn3Oryy6ZbaZZZS0+SWaEHIeboWyeRnjgcV0Ta2MIrqbcuvjxL4giuNQ0qGS8mkb9610yBsj5AW6AKec/nWHNeTXciW97eyCJDIwOd4DHqQPcgc0w3OoaTqyAM0FxbuSoBB2H2PTvSy2U8KwTSxsonVnUshAYexPX8KiMbbFNjFlXyUSDfhsFt4Gd+Oce1aXhjS5tQ1KFlja4kDqfIAJaX1HHsKradZw3VmN8scR83aCzEkfL6envVN7iWymVraUq2OqEgg/WtYtdTOSPUtc8Y6cfBlxp2nXUFtLJeEPYiDLLGQc4cjOAQO+a85mnW5ugZGDNlT5hOCwz054pdLt47uO8nubyO3khQOkbZ3TMTjAqC+2STW48sQ4RVY5Jyc9f/rVU3zaoUFyqxJcXCHXJZgjGISZwmAce3anmAS28j2kc6osIaTcwbnJ546CrOnWUsd1NLDbTXcI+QlY2Gc9vY1s2Wt2Flo2qWdppF/b3N1aeS0n2ghMbsncCOR049qxloaR1KmqW15BYeHJLm0iCSWx8oIoDSrvPJxzntk1J/Zw+xafLfeZBaTJN5bqNzEgnjH1wM1FpHjG6ttT0a5kvpEk0gKtruO7aMkkAHgDmqus63NrV0rvAn2gBzKVU/vCSSWIHfntVJWBsyEmmhKyRF48oV3JxmmNICWLysTtDKNp5PpVmTWJJdMttNkig8u2Z3RlQB2LYyGbuOOPSr2sa3d32laZYS2dhFFbwqscsUKiVlyfvMOSfrTnYUHJbHovwzl8Pw2V7a3eq/Z9TuY18hXQoqsAWOX6du9eIa7OLnV7uZc4eQtXY6rFcXkrzv9lsvJjyI1hdQ4GMHpjJ9a4a+bddyMepbNc1afMkb048o5ObU/jXR+GNPOrwRWsuoW9nCJf9ZcPtRN3U/pXNp/x6n8a63w/aaRL4ZnlnvbhL1WO2BYCysMjnd2NXRtdXIqbOxG8ssUZg+1Fo0Vl+U5U4bjHt3ra0e71y10e+a1luYrCcIlwUHyPydoJ+oNUhHpzCzh0+eVmeAiUzoFxJnlV9R0xWxp4bTtNnt7i08wXSbQXJAQg5DD1rpT10M7aamd4gkW7tWvWubm6nDIG+0AnjHck1T0KR/tGYL42cxhnzhwoA2/dBz35GK0/E0ZQ2s1xBBDFNtZoIm2/KDggjqpOKwdUt7U6jPJBBNbWkmXt4myxC9huPX60r9WKaV7In0C42PI8bywzBgUeJ9jBvY9fyqfQL1JNQCahNK8TyMJGeZgCNpznHPJxSaTdw21jdXtoPIvLYxNFJuJIbPJAxj86wxd3HnG6d3AlYkvj7x71ErPcaTWx7T4G+FOj+IPDVtqU+uXVtPNuVoltHdVwT3HXiuX+JfhfSPD2s21jp0ty0JtVeSWVWXfJzyFbt0rL0L4z+MPDunx2Gm6/cwW0IYRxBQVUE89qwfFPjjW/F19FcaxqEl5PDGIUZwBtQc44HvVOS2IipJ3NrUbaLT9T06fWtLEFjLBE/kWMgBkTaRuzzhj1Oag1tdCjv7ZNN07VLNWhUut0wLFjyWHA+XHSudk1Sa7FvE4j/ANHj8tdqYJGSeT3PPWr0us6jrmpW0uoXUl3LHEsSmTqEUYC/QCoi3saNLc6rXPHeu3Giy6FFqtxNosW2NI5Nu7b1AYgZOKyvHllBaNBFaweVHJaRTY+0pMdxXkkpwP8AdPIra0r4Z+Ldc8PNqOm6LcS6fcbp1kBXDKhIJ5OetYPiDw/qWhag9hq1oLK5WMbo3GPlK5B49auzaaJTVzmreyidiby5FsrRNIjBd+4jouB0yajgf7Pcwy+UswQ7tjjIYehFEMfmjbHA7sqszFMnj1+gqXTra5vb+GK0G6ZlbAyOw561gzVGxFNaXOhW72eiXTXkNzunugxMJyflQKOh/Gse7UGbBEizguZEZfuc1c0rVI7Oya1nFyYJZUeRYpNoYA8/j6HtRf6tb22qSXXh9bm2iljeNxcuJHIbORn6YqI3TLdmjp9Fj0608JQ6i15pE128slq1hPE3mIhGfOLdODwK5WSOJZJnEseBLgKMnI9QfSq0MpKQoWYqAeCeBXR+JtAttPstOvYNUsbv7WvzR2/BjwB9735reKb1MJSS0E1jVdK1fUZLjS/D09nGLRYoYoZiypMAN0hyOQeeKwvEkAgsLEFXWQg7w3Y1task/gzUkttJ8SW18rwLI09lnapZeUO4dQODWd4ut5odN06S5kjmlul+0eYrhjgjofQ+1En7jQU0+ZM560+4a1fC9vpt14ksoNXu5LOwe4UTzxpvaNMckDvWTa/db61NaSeVepJgHEgPP0rCHQ3l1PQtT8OWWo6jFb+Gb6TUVEUhIk+RkC5554GRzisSylTT7drCbTLe6mmmiYBlJkwD91WHZulVDfvFIskEvkMwIJUkVqWeo6O1nAljp0q62l3E8VxJcZTaP4dvu3eumolLY5oNx3KrTRReI1mSyNlGknzQBS5THDcN1+hrf8U3lrcaV4bjt7qO68q0kVlS4Z2jyxwGUjCH2HFZni/StT0rxZdwa4kdreOfNkSBgyguNwwQT61a1m40ZtM0FdOju/tEduwuvtJXYXz/AAY5x9aiOiLb5mXvDeitqeharp2nqL4RSpdGRERHCKh3fMxyACeg61yd7aJBNGiqT8oJ56mruj6qtv5kAkSzW4b5rhELMqd0xnlT1x7VtQaHd3u9oZCLSdgFuprUhCN+MggHaPWtIpKLbJd3JJB8PvCieKtSls2eS2R1x5m3fzngc1c+Ing+DwXrMFglzLcOkavIZECHOegwfSn6R8Qb34eT3el2Nvp1/suFd5XRiCygjg8cc1u6jo138RdFPi+5u9Mgu5ndPsgnVCSuAAiHnJzW94uCSOa8lP3tjH8HfEy80G2udJggAF1dpcmfzGDJtBUAY69etZd/4yn1Kzv4Zo5nZ7byWfz2OSJC24jHvjFZOkQuvieC2eSSFoZirFBlgQfx5qTULtNHFwNOvY2a4ttlwW5JLE5XkcHgVxz3OyOi0OeiX/iYW+84UuuTjOBn0rvPDsaWxuJbLfaXs4mSO/eUqhj2ncuzaeo4ri7MIs0FxH80sciYjK5Df59K7Ce5ubHSrfVrG+MF3PJMrW8RYCNWBDYBG0ZGRxWc5ao1hHRnJ6fZ/aIbuQNG/l2xlIBJI5A7dDRf2b6db2zkSATRpKpY/ez+PtS6HZLcLqDGTZ5Vo0gAlCbiCOOfvfSjVbmK7SzEUTjyreONt4AywJyRjtz35qm9SEtDooru91S1t4zrV7fXNyPKktWJISNRwOvI46e1eb3hzcyHP8VdrcaBe2KRzxkxliQmGG8HHIODmuJuxi4kHoaxltoarfUemfsp/Gr9nIY7QEORkn5R3qgn/Hqfxq/YL5kCRtIETJOSOBxWtMiexs3llZ289sNO1H7ejRLI7iMx+W55ZOeuPWvdtA1/QNU+Eq+G1uJ7jWo4sCFbXeyyGT5VEh7HI6V4boDXNlqmmz2sCSzLIGjSaLekjZ4BU/eHtXQatazaJLc3zajDbX8cwL20KtG8b7skADgYNdEJW3OecHLYu+N9G/4RvXbJbuC6laRIpp01FPLJc53D3XPeqWtan4ktLSw1G/uY7uyktp7OxJZJAsf8SgdQBngmqOt61P4tgS+vtXE00TR25+0zEuQc8jP8I7/WtOPxvf6lDJosmoRPY2NlPBb+dHEcKVHAbHUkcHrTqtN3Jp3SSZlaRH5/hXXJUsUKqYf3hUs0fPY9Bn3rBjeW40uGyR5CpnY7Cy7d2ByAec49eK2tGu71PDOuRwpbtblYvMYoCyndxg54qpa2S2vhe11URI00l/LCC0isCBHnBjIyOvXpWFSWiN6a1ZzEZLZUDJ5AGOa0tJtrO5nuDdJMwS3kdBGQpDheCc9s9R1qjaBkLNgBful9pO2pLGPzriVfOhRRG7fvehwOg9/SpZSSJYbKY2f9oLGzRCTy2YIcA4yPmxj8KlsZ1+0xtKXUKvUcmliub5dKFqktwLKSTzPLy3ls4746ZFQ2G37SCwEgA5H4VdNvqTJdjasvFWsWMRhtNTvYoACqxpKyrgnkYBqbV9Xudbvp73UJ55peNzO5ZsAYAyarx6Z/aBl/sqFmEFqJphIVBGBliOenp3qDUZZQt08kcSlgOEOdvA6VpKWjIhFXKMtwY5ZZYm8guhXbDleD1H0qAust1uhi8lSvCKSccUUVkaGpNoV1baTY3bzw/Yr0gs8Z3CH5sfPgcHviq1hI+l3N+LS1ttSjEUkRkeIuqoePMHofQ0UVkpNltC6DbQ3V7ardpPJb5zKsJAfb3wTSqtk2rLBPO1vaGfa0+3eUTPXA68UUVunoYtEuo6ha6lrMYuZgLSECATW8AQtGuQG2+p4rJ1WTNrCgLFQSVLDtRRSl8LHBe8ilbfcP1p8XE4/3hRRWUNkavqbFxfh7VIHhjHlvneFwW9ia2tNs1162a307TYo5lYMZTORgHjGDRRXXB3djjnorkNppk0/iH+zbq6Yz5aPcmZizAcAY6+laXii0j0zSdAkhVC72zPITbNESSehJ4fHqKKKyl8djeHw3I/C/g3VvEiSy6fEJFtyu47hgFuma6rX18WaNbzaKdY03TYrO2DOlnd4W6AYMOnDHJoormqVpKTj0OuFGLipdTzu/t5Qgvbm8Sd7ptzFZNz/Vqi0XUVs9VtppbRL6GGVXaCUkLKAc7TjsaKK6Kcm0ctSKuFzqLnVpruziS13zM6RIxxECc7QevHSnG5g1XVGM2yxglOSEBcKQO2eTk/zooqmSibTL46Jq0MyKsrW8qyeXMmVYjsR3Fd9qejXdx4Os9YT7MkUs0jFPtibkJzwI+qiiiuato0zopdUchbae+nfaI7uzlVrm0zFvUL1Iw43dR7iodSyYkjnM5kigjSIMysAATxkdBRRTvcGrI6658O+HJtJ04aHrxn1Z4wZIpbcwKGIJcGUnHGMD1ryO/wCLuQf7VFFR9kd/eBT/AKMfxrr9F03w7c+GJJp9XurfU41kYW/2fcjkFdihh0yM5J9KKKpdBEOla02ktZ3sBY3VlKJUaQ7ozggqu3863/HXjU+IZLuB3024F3cLePd29sY33bMGMZ6Lk9PUUUV0p3OdqzuczpGnx3upWllLvEdw4HyMoOPqeB+NdJrHgKz0trje1+ojhlkXHlPllxgEq3Tnk0UUJmctzmdGuQllew4RnlCAIY8k89j2rat7KK38LafePqj27NfzKYxGzeSQg5xjBJ6cGiisquyN6W7MSwsRHpLX93YajLYyziITQPtQuOSvIwTj8qy4VjNzJtyqbGwJBuPT270UUkupV+htWOsWh0JtKnt7qScSK8EwuCIo+u4GPHJPqDVLS52sb6KeAKJo33qWwV49QaKK0jFESbOtbxZ4htv7Sll0WyIvrMQSO9jgRxno6dlJ/vVyuoM0dgT5RCSyFRIe+ByP5UUVnN6MuC1P/9k=';
+let adImgP = null;
+function adImage() {
+  if (!adImgP) adImgP = (async () => { const im = new Image(); im.src = 'data:image/jpeg;base64,' + AD_B64; await im.decode(); return im; })();
+  return adImgP;
+}
+const GPU_REF = 'KlyvOGayWXy2e5O8jJ6/lKTBnKrDpLDGp7LHp7PIqLLFrLXFucHQwcjUyM7Yx87YxczXvsfVtb/Rt8HRvMXTucLRs73Pq7fOhp7GXIC9Vny7WH27Unm5SHG3RnC1THO2Uni3XYC5aoi7cY28dI+8fpa+co68R2+yPmu1PWu2O2q2N2e2OGe2UHi5b4y+hpzCnKvHprPJr7nMoqy+m6W2sLvOtb/QusPTvcbUv8jVvsfVvcbUvcbUvcXUsLzRnq/NuMPVsL3ScY/DZIbAR3K5LF+zJlqyKVyyRG+2ZIW8aom9Zoa7YoO6WXy3WHu2Xn+3wsjSu8TRs7/Rp7fPl6zNjaXKhJ7IcZDDc5HDt8HRzM/TrrK7l6jHepXDgJnDmqvIqLXNprTNn6/LprTNsr3RusTVtMDTztPa09bb0tbarLrPVn2/Tne9bI3DmKzNmq3Ng5zGfJbDhJ3Fh57FiqDEj6PFiZ/CjaHCztDUy8/Uyc3Uyc7Vy9DXzdLYzdLZzdLX0dPW2Nrb3N7f2dver73UZorFVX7BXYPBbo7Egp3Jk6nMm67OobLPpLTQuMLTvMXVusPTu8PRvMXTrLnPpLTQsr7RvcXUwMjVvMXTtb/QusPRwMbSva27tLnHp7TJmanFwsfPv8XQvMPPusLPucHPucHQu8LPxcrTzdHYzNHYzdLayM7XytDakajNcpPJhaDNmK3Rma7Rma7RobPSqbnUqrrUsr7UtMDUrrvRq7jQq7nQtsHTu8XVuMLTtsHSt8HSp7XNkKTGh53DiJ7CjaHDlafGh53CZIW6s7vKsbrKr7nLrrnMrbjNqrfOsLvNs7zMsbvNsbvNs73Os73Otb7PtsHTwMrZur/IvMDHxczXytLeydHeydHexs/dv8natMHWo7XSkKfOkqjNq7nRuMLUusTVusTUvcbVucPUqbfQm63MmazKkqfIhZ3FbY2/bIy/q7bJpbPKqLbNsr7RtMDSqLjRpLTOqLXNqbfOsr7SusTUuMLTu8XWusTWwMnZvsjZuMLTusXYucTYucXYv8rbxM3dw8zcu8faobXVd5jLdJXJnbDPtMDUrbvSmq3NnrDOsL3SucPUu8XUvsfVv8fVucPTrLrPucLPvMTRwcjTv8fTwMjUxMvXv8jWtsLVvsfWxczZx87aydDcytHdx8/cw8zbw83cxs/exs/eyNHfytPgwszduMTZsL/YpbjWlK3UfZ7QY4zKW4LAeZnLkanPiKPOeJjKiqPMrbrRvMbVv8fVvcbUwMjUyc/YusLOsbrJucLQvsXQwMfSv8fUxczXyM/axMzYwcrYw8vZxMzaxc3byNDdy9Pfy9PgyNHfxM3dwcvdw83eytPh0Njk0trl0dnlydPjt8fenLTZfqDSdZnPfJ7PiKXRmbHUrr7XuMTXuMPVucPUwsvXx87Zv8fVu8TSs7zMrbfIrLnOsr3NsrzOq7nPrbrOsbvNrbrQqbbPp7XOrLrRt8LWv8nawcvcv8rbws3dw83ewMvdwMvdxM7fxtDhy9Tj0Njly9TjssPdnrbalLDXk6/WnbXXqLvYr7/XtcLWusXWv8jXvsfWu8XUvcbVusPSr7rNqbXKrLfKn7HKprXJn7XRnLfanbbXprvWq73Wrb3Wr77WqrrUn7PSnbPUqrzXtsTauMbcscLbrb7atMPcvMnevMnev8veytTjy9Xlucrhnbfbg6bWgqXVm7TXr8Dao7jWkazRk6rOmq3Lnq7KoK/KprPLsLrMrrfGt8DNsbvIi5WmhI+hh5SplbPVlrjenbnborvam7fZk7LZja/ZhavZf6jag6nZja7akLDbjK/bjK3XlrHUlq3OnK3GlKC0n7HLn7ndmrfdlrXdkbLcj7DakrDYl7PYlLLYjq3WjKvTg6XRgZ7Fh5m1i5munqe1maKwo6y5nae0h5KjgYyffoqdgI6imLDLmLTUlK3LkrbejrTeirLeiLDei6vShq/ehq3akKrMlanEmaW3sbvJrrjHm6a4k5+yiJSplKO5ma7IlrHTkqvLlK3MiZ++jafIiKXJkafElqe+oK7AmKKylZ+vmKKykpyspK66oqy4oaq3sLfCsLjEqrK+r7fCqrK9tr7IsLjCscTYtcnft8viscbdrrfCtsLQu8TQrrfEv8fRvcXRwMjTv8fSnKSwsbvIo669nqm5nKa3pq++qLLBrLbCqrTBp7C9qbK/n6m2qbK/qrO/rLXAo6y5pq+7k5qmoqu4lp+tnqi1o66/oKu8oKy9oa2+o6y8mKi5hJiteI2hcYeZfZOaiZ2nbHN1i52qhZmslaW5prTGqrnLlKi+dpKuc4CGe42ai5yqkJ2tj5urkJ2tjZmpipankp+wk6Cwk6Cwkp+vk6Cwkp+vkZ+vjZusd4mbcHd+bX2IZXqPZnyPkJytkZ6vjJqreYeRYnR8WneKXXyXV3iTUm+AYHl/X3mAWHN+XHSDWXKFUmt9Vm6EXnyUY4OXYYGTWnWKWHB6ZoB+XnuDU299YnuJaICOc4eZcYGUcXd+cIecZ4GSZn+VZn+WZYCaX3uTVXSET2+BS2h5Umt+VW+EWnV7W3GEX3OGXXqTXX2YVXiHVnmLVXeHUnGDTWp+UnCIU3KIUHCBU3OHXHqCYH6CYoShaY2veI+hk5echY6Tl5WTk5WYkJCTgYSIMzc+LDNAKCwzKTFAJy8/JS8+JSoxLjZBKzM9LC0vVG6AV3eOTmx8T22BUnCITU1Ec3t2dXxzgIV8e4R5foZ7gIZ9fIR5god/foV8f4h9hoyDgYt/hY19jpGBi5B9hIx8iY6Ff4h8gol/fIJ4gomDf4N+gIeAcnd0Ojs2eW1HcWI7T1FLWFlQXltILi8sMj5IdFJhHiEnbHNsf4V8e4N5eYB2e4B4SVk4UXpHR3k1V39JWII9X4ZDXYBJU308Vn9HSn04Vok8aY5MW442Y5E4aZBGW4w1Vow2YI9GUo06U4o9W4lIT4Y8XIhIUow5TYA1Qj4xjnpIspFBtJZJrpRRrJBKdGEzkH5LU1RgKzI6RmtDVn1LUX9DUHc7X35JT4AuVHs/UIIuYoRDW4U8ToAyQXIsUoYwUoUwVYsyWI0zVoo0VIgxU3otV4cyT4EuTX4uUYQvU4cxUIMyWI80Wo01U4YwVYoxSXQxICMnFyMyDhYhICw6JTNDIyo0FhohKzlJGSIsIScvVGI1T4EuUIMwTHwtTXwvRncpT3c9QnAnRXMrVmNMQ3InR3cpSnouSnstS4AsXYFFVoA8S4AsQ3EoRngpSHwqR3kpR3kqRm0uNmsqSX0rSn4rSX0rRXcpRXUpQ2MwOlUrSlpERFQ6VmBRTWBDO1IzTF5EQWAvRGUxRXMqRXYoRngpSn4sRnEuUGlNV11aTVtjQmBmXHJOYXtRYXpRYnxSY35SZH5TY3xSY3xSYntSYntSZH5TY3xTZH1TYHhRZX9UVWtRY3tTZoFVZ4RVZoFVZ4RVZ4NVZHZSanphXXJQWWdOW25OX29OaHdfX3dQYXpQYnxRYXtQYHlQXXZOYHpQb0FTdVZmWUBQREpPNDY7Q0RAQUJANzo9SUpDOjw+QEFARUZCNjg9SElDPkBAOz0/S0xFNjk9R0hEREVDOTs/S0xFPD5AQUJBRkdDNjk9SElDPkBAOz0/SkpDNTc8REVBQUNANzk8SElCOTo8Pj8+QkM/MzU5REVAcCInXjpEVygtNC0wNjg9Njg9Njg9Njk+Nzk+Nzk+Nzk+Nzo/Nzo/Nzo+ODo/ODo/ODo/ODo/OTtAODs/ODo/ODs/ODo/ODs/ODo/ODo/Nzo/Nzo/Nzo/Nzk+Nzo+Nzk+Njg9Njg9Njg9NTg8NTg8NTc8NDc7NTc8ZWJffX18h4SAh4R/iIaAiYaBhoR/goB7ioiCioiDiYaBjImEjImEjImEjYqFjIqFjYuGiIaBiYeCjouGjoyHjYuGi4mDjYuFjIqFjIqFjIqEjIqFg4J9iYaBioiDioiDioeChoR/iIaBiIWAhoR/hoR/gX97gX96UWpBY3haaoJYboBecoRhb4ReZH1SZn9UZoBUZ4FVZ4NVZ4FVaYRWaIJWZ4BVaIFVZ4FVZX9UaoRXbIhYa4dYaYRXaINVa4ZXaoZXaoVXa4RWaYNWa4hYZoBUaINWaIRVZX1TZH1SZn9UZX5TY3tRZX9TZX9SY3xRPnMpR2k5QGgvTWFESmFBS2w8QnUuQHcrO20nP3QqQ3ssRX8uP3QqR38wQ3wtQHYrQHYqQHYrR38uQ3wtRoEuQHYrP3QqQHcrQXcrRH0tQHYqQ3ssQ3gtP3QqP3UqQHYrQncrP3QqQXcrPnIpPnIpQHYqPnEpPG4oN2glNmYkOmklOWsmOm0nOm0nOGUnOmwnPXAqO24nOWsmPXMpO28oPW4nO28oO28oOWsmOm0nPHAoOm0nPHAoPHEoPHEoPHEoO28oPnQpOWomOm4nOm4nO24nOmklOGklPHEoPnEoO2spO28oOmwnN2glNWQkN2glNmQjMl8iNmclNWAlNmQlMmAiMV8iMmAiM2EjNWYkNmckNGMjNGQjMmAiM2EiOGglN2omNmclMV8iNWUkN2klNWYkOGsmNWYkMmAiNGQjNGQjM2EjNGQjNWUkNGQjM2MjNGMjMV4hMV4hL1ogMmAiNGQkMV4hMmEiLlogLFcfLFYeLFcfK1UeK1UeLlwgK1UeMVwjLlogLVkfLFcfMF0hLlsgLlogMF4hM2ElL10hLVkfMVwjL1wgLlogL1wgLlsgLlsgLFYeLlogLlsgL1wgLVgfMWEiMF8hLFcfL1wgLlogMV0hLFYeLFgfLVkfLVgf';
+async function gpuSelfTest(device, pipeline, buffer, ubuf, bind, format, ctx) {
+  const cv = ctx.canvas;   // same size and format as the real canvas (big targets are where phones break), but off screen
+  const small = QS.has('mkref') || QS.has('stsmall');   // reference / software-renderer runs: 320 x 240 is enough (cells are size independent)
+  const TW = small ? 320 : Math.max(320, cv.width || 1600), TH = small ? 240 : Math.max(240, cv.height || 1200), BPR = Math.ceil(TW * 4 / 256) * 256;
+  const tex = device.createTexture({ size: [TW, TH], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  const rb = device.createBuffer({ size: BPR * TH, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const inst = new Float32Array(FLOATS);
+  inst.set([0, 0, W, H, 0, 0, 0, 1, 4, 24, 0.5, 0]);
+  device.queue.writeBuffer(buffer, 0, inst);
+  const uni = new Float32Array(120);
+  uni.set([W / 2, H / 2, 5.0, 0, 0, 0, 0, 0]);
+  device.queue.writeBuffer(ubuf, 0, uni);
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: tex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 0, b: 1, a: 1 } }] });
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bind);
+  pass.draw(6, 1);
+  pass.end();
+  enc.copyTextureToBuffer({ texture: tex }, { buffer: rb, bytesPerRow: BPR }, [TW, TH]);
+  device.queue.submit([enc.finish()]);
+  await rb.mapAsync(GPUMapMode.READ);
+  const px = new Uint8Array(rb.getMappedRange());
+  const bgra = format.startsWith('bgra');
+  const CX = 40, CY = 30, cells = new Uint8Array(CX * CY * 3);
+  for (let cy = 0; cy < CY; cy++) for (let cx = 0; cx < CX; cx++) {
+    const x0 = Math.floor(cx * TW / CX), x1 = Math.floor((cx + 1) * TW / CX), y0 = Math.floor(cy * TH / CY), y1 = Math.floor((cy + 1) * TH / CY);
+    const sx = Math.max(1, Math.floor((x1 - x0) / 8)), sy = Math.max(1, Math.floor((y1 - y0) / 8));   // 8 x 8 samples per cell
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = y0; y < y1; y += sy) for (let x = x0; x < x1; x += sx) {
+      const i = y * BPR + x * 4;
+      r += px[i]; g += px[i + 1]; b += px[i + 2]; n++;
+    }
+    const o = (cy * CX + cx) * 3;
+    cells[o] = Math.round((bgra ? b : r) / n); cells[o + 1] = Math.round(g / n); cells[o + 2] = Math.round((bgra ? r : b) / n);
+  }
+  rb.unmap(); rb.destroy(); tex.destroy();
+  if (QS.has('mkref')) { console.log('GPUREF:' + btoa(String.fromCharCode(...cells))); return; }
+  if (!GPU_REF) return;
+  const ref = Uint8Array.from(atob(GPU_REF), ch => ch.charCodeAt(0));
+  let bad = 0;
+  for (let i = 0; i < CX * CY; i++) {
+    const e = Math.max(Math.abs(cells[i * 3] - ref[i * 3]), Math.abs(cells[i * 3 + 1] - ref[i * 3 + 1]), Math.abs(cells[i * 3 + 2] - ref[i * 3 + 2]));
+    if (e > (i < CX * 17 ? 64 : 31)) bad++;   // sky / mountain rows (clouds use noise that differs a little between GPUs) get a looser limit
+  }
+  const pct = Math.round(bad / (CX * CY) * 1000) / 10;
+  console.info('WebGPU self-test: ' + pct + '% of the picture differs from the reference');
+  if (bad > CX * CY * 0.06) {
+    try { localStorage.setItem('breakout-webgpu-bad', '1'); } catch (e) {}
+    throw new Error('WebGPU self-test failed (' + pct + '% of the picture looks wrong)');
+  }
+  try { localStorage.removeItem('breakout-webgpu-bad'); } catch (e) {}
+}
+
 // (re)build every GL resource; also used after a lost context is restored
-async function setupGL(g) {
-  const gl = g.gl;
-  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const vs = compile(gl.VERTEX_SHADER, GLSL_VS), fs = compile(gl.FRAGMENT_SHADER, GLSL_FS);
+// staged loading: a tiny "lite" background (sky, hills, meadow, road, lawn) compiles in a moment so the game starts right away;
+// the full scenery shader compiles in the background and replaces it once the GPU has really built it
+function liteFS(src) {
+  const a = src.indexOf('  if ((kind == 4)) {'), b = src.indexOf('  if ((kind == 6)) {');
+  if (a < 0 || b < a) return src;
+  return src.slice(0, a) + `  if ((kind == 4)) {
+    vec2 p = vWp;
+    float y = vUv.y;
+    float nt = uU[0].w;
+    float t = uU[0].z;
+    vec3 col = mix(vec3(0.14, 0.38, 0.78), vec3(0.70, 0.84, 0.95), pow(sstep(0.0, 0.62, y), 1.3));
+    float mh = 296.0 + 24.0 * sin(p.x * 0.011 + 1.0) + 12.0 * sin(p.x * 0.029 + 2.0);
+    col = mix(col, vec3(0.74, 0.77, 0.83), sstep(mh - 1.0, mh + 1.0, p.y));
+    float hh = 344.0 + 9.0 * sin((p.x + t * 2.0) * 0.021) + 5.0 * sin((p.x + t * 2.0) * 0.053);
+    col = mix(col, vec3(0.28, 0.44, 0.40), sstep(hh - 1.0, hh + 1.0, p.y));
+    col = mix(col, vec3(0.62, 0.62, 0.60), sstep(350.5, 351.5, p.y) * (1.0 - sstep(355.5, 356.5, p.y)));
+    if (p.y > 377.0) col = mix(vec3(0.36, 0.62, 0.24), vec3(0.28, 0.54, 0.20), clamp((p.y - 377.0) / 54.0, 0.0, 1.0));
+    if (p.y > 431.0 && p.y < 487.0) {
+      col = vec3(0.25, 0.25, 0.27);
+      col = mix(col, vec3(0.92, 0.88, 0.50), step(fract((p.x + t * 10.0) / 52.0), 0.5) * (1.0 - sstep(0.6, 1.4, abs(p.y - 459.0))));
+    }
+    if (p.y >= 487.0 && p.y < 509.0) col = vec3(0.72, 0.71, 0.68);
+    if (p.y >= 509.0) col = vec3(0.32, 0.60, 0.24);
+    col = mix(col, col * vec3(0.18, 0.22, 0.38) + vec3(0.01, 0.02, 0.06), nt);
+    col = col * (1.0 - 0.22 * length(vUv - vec2(0.5)));
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+` + src.slice(b);
+}
+function glProg(gl, src) {
+  const compile = (type, s0) => { const s = gl.createShader(type); gl.shaderSource(s, s0); gl.compileShader(s); return s; };
+  const vs = compile(gl.VERTEX_SHADER, GLSL_VS), fs = compile(gl.FRAGMENT_SHADER, src);
   const prog = gl.createProgram();
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
-  // the background shader is big: let the driver compile in parallel instead of freezing the page
+  return { prog, vs, fs };
+}
+async function glReady(gl, P) {
   const par = gl.getExtension('KHR_parallel_shader_compile');
-  if (par) while (!gl.getProgramParameter(prog, par.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 16));
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    const log = [gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs), gl.getProgramInfoLog(prog)].filter(Boolean).join('\n');
+  if (par) while (!gl.isContextLost() && !gl.getProgramParameter(P.prog, par.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 30));
+  if (!gl.getProgramParameter(P.prog, gl.LINK_STATUS)) {
+    const log = [gl.getShaderInfoLog(P.vs), gl.getShaderInfoLog(P.fs), gl.getProgramInfoLog(P.prog)].filter(Boolean).join('\n');
     throw new Error('WebGL shader error: ' + log);
   }
+}
+function glUse(g, prog) {
+  const gl = g.gl;
   g.prog = prog;
   g.uloc = gl.getUniformLocation(prog, 'uU');
   g.bgLoc = gl.getUniformLocation(prog, 'uBg');
+  gl.useProgram(prog);
+  gl.uniform1i(g.bgLoc, 0);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uAd'), 1);
+}
+async function loadFullGL(g) {
+  const gl = g.gl, gen = g.gen;
+  const P = glProg(gl, GLSL_FS);
+  try { await glReady(gl, P); } catch (e) { console.warn(e.message + ' (keeping the simple background)'); sceneTag(false); return; }
+  if (g.gen !== gen || gl.isContextLost()) return;
+  // warm up: draw the background once with the full shader into a tiny off-screen target, then wait (without blocking) for the GPU
+  while (g.frameN < 3 && !gl.isContextLost()) await new Promise(r => setTimeout(r, 50));   // the first frames have put the background quad in the buffer
+  await new Promise(r => requestAnimationFrame(r));
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.useProgram(P.prog);
+  gl.uniform1i(gl.getUniformLocation(P.prog, 'uBg'), 0);
+  gl.uniform1i(gl.getUniformLocation(P.prog, 'uAd'), 1);
+  gl.uniform4fv(gl.getUniformLocation(P.prog, 'uU'), g.uarr);
+  gl.bindVertexArray(g.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.vbo);
+  for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, g.FLOATS * 4, i * 16);
+  gl.viewport(0, 0, 4, 4);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(g.prog);
+  const sy = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  while (!gl.isContextLost() && gl.getSyncParameter(sy, gl.SYNC_STATUS) !== gl.SIGNALED) await new Promise(r => setTimeout(r, 50));
+  gl.deleteSync(sy); gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
+  if (g.gen !== gen || gl.isContextLost()) return;
+  const old = g.prog;
+  glUse(g, P.prog);
+  if (old && old !== P.prog) gl.deleteProgram(old);
+  sceneTag(false);
+}
+// small "loading scenery" tag in the corner while the full background is still being built
+function sceneTag(on) {
+  let el = document.getElementById('ld2');
+  if (on && !el) {
+    el = document.createElement('div'); el.id = 'ld2'; el.innerHTML = '<i></i>Loading scenery…';
+    (document.getElementById('w') || document.body).appendChild(el);
+  } else if (!on && el) { el.classList.add('done'); setTimeout(() => el.remove(), 600); }
+}
+async function setupGL(g) {
+  const gl = g.gl;
+  g.gen = (g.gen || 0) + 1;
+  const L = glProg(gl, liteFS(GLSL_FS));
+  await glReady(gl, L);
+  g.prog = L.prog;
+  g.uloc = gl.getUniformLocation(L.prog, 'uU');
+  g.bgLoc = gl.getUniformLocation(L.prog, 'uBg');
+  // ad picture on texture unit 1 (unit 0 stays the low-resolution background)
+  const adIm = await adImage();
+  g.adTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, g.adTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, adIm);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.useProgram(L.prog);
+  gl.uniform1i(gl.getUniformLocation(L.prog, 'uAd'), 1);
+  sceneTag(true);
+  if (!QS.has('lite')) setTimeout(() => loadFullGL(g), 0);   // ?lite = keep the simple background (for testing)
   g.bgTex = null; g.bgFb = null; g.bgW = 0; g.bgH = 0;   // low-resolution background target, (re)made on demand
   g.vao = gl.createVertexArray();
   gl.bindVertexArray(g.vao);
@@ -5326,7 +6073,7 @@ async function setupGL(g) {
     gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
     gl.vertexAttribDivisor(i, 1);
   }
-  gl.useProgram(prog);
+  gl.useProgram(g.prog);
   gl.uniform1i(g.bgLoc, 0);
   gl.viewport(0, 0, g.canvas.width, g.canvas.height);
   gl.disable(gl.DEPTH_TEST);
@@ -5349,13 +6096,17 @@ async function initWebGL(canvas) {
 }
 
 // try WebGPU first; if it is missing or fails at any step, switch to WebGL 2
+// settings panel: which graphics API is drawing the game
+function showRend(name) { const el = document.getElementById('rend'); if (el) el.textContent = 'Renderer: ' + name; }
 async function init() {
+  ldStart();
   let canvas = document.getElementById('c');
   let why = '';
   if (!FORCE_GL) {
     try {
       const g = await initWebGPU(canvas);
       console.info('Renderer: WebGPU');
+      showRend('WebGPU');
       return g;
     } catch (e) {
       why = e.message;
@@ -5370,6 +6121,7 @@ async function init() {
   try {
     const g = await initWebGL(canvas);
     console.info('Renderer: WebGL 2');
+    showRend('WebGL 2');
     return g;
   } catch (e) {
     throw new Error(why ? 'WebGPU failed (' + why + ') and ' + e.message : e.message);
@@ -5654,14 +6406,40 @@ init().then(g => {
   });
   // 畫質:背景解析度、背景重畫頻率、畫布最高像素密度、細節(傳給 shader 的 wx.w)。記在瀏覽器裡,下次開啟沿用
   const QUAL = [{ scale: 1, every: 1, dpr: 2 }, { scale: 0.5, every: 1, dpr: 1.5 }, { scale: 0.5, every: 2, dpr: 1 }];
-  let qLv = 0;   // 預設 High
+  let qLv = IS_MOBILE ? 1 : 0;   // 預設 High(手機預設 Medium)
   try { const v = +localStorage.getItem('breakout-quality'); if (v >= 0 && v <= 2 && localStorage.getItem('breakout-quality') !== null) qLv = v; } catch (e) {}
   mark('gq', qLv);
+  { // Settings > Renderer: changing it saves the choice and reloads the page (the renderer cannot be swapped while running)
+    const RV = ['auto', 'webgpu', 'webgl'];
+    mark('grd', Math.max(0, RV.indexOf(REND_PREF)));
+    document.getElementById('grd').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const v = RV[+b.dataset.v]; b.blur();
+      if (v === REND_PREF) return;
+      try { localStorage.setItem('breakout-renderer', v); if (v === 'auto') localStorage.removeItem('breakout-webgpu-bad'); } catch (e) {}
+      const u = new URL(location.href); u.searchParams.delete('renderer'); u.searchParams.delete('gl');
+      location.replace(u);
+    });
+  }
   document.getElementById('gq').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    qLv = +b.dataset.v; mark('gq', qLv); b.blur();
+    qLv = +b.dataset.v; mark('gq', qLv); b.blur(); dynS = 1;
     try { localStorage.setItem('breakout-quality', qLv); } catch (e) {}
   });
+  // 自動調整:背景太慢時(平均每格 > 22 ms)逐步降低背景解析度,最低再改成隔格重畫;夠快時慢慢調回來
+  let dynS = 1, ftAcc = 0, ftN = 0, fastN = 0;
+  const adaptQ = ms => {
+    ftAcc += Math.min(ms, 200); ftN++;
+    if (ftAcc < 1000) return;
+    const avg = ftAcc / ftN; ftAcc = 0; ftN = 0;
+    if (avg > 22) { dynS = Math.max(0.6, dynS * 0.88); fastN = 0; }
+    else if (avg < 15) { if (++fastN >= 3) { dynS = Math.min(1, dynS * 1.1); fastN = 0; } }
+    else fastN = 0;
+  };
+  const curQ = () => {
+    const q = QUAL[qLv];
+    return { scale: Math.min(q.scale, q.scale * dynS), every: dynS <= 0.61 ? Math.max(2, q.every) : q.every };
+  };
   // 畫布的實際像素跟著顯示大小走(最多 1600×1200),不再固定 1600×1200
   const fitCanvas = () => {
     const r = canvas.getBoundingClientRect();
@@ -6290,7 +7068,7 @@ init().then(g => {
       const c = cars[i], ld = cars[i ^ 1];                    // 同車道前後兩台互為前車
       c.tm -= dt;
       if (c.tm <= 0) { c.tgt = Math.random() < 0.3 ? rnd(25, 50) : rnd(55, 130); c.tm = rnd(3, 9); }   // 有快有慢
-      const gap = (((ld.x - c.x) * c.dir) % 960 + 960) % 960;
+      const gap = (((ld.x - c.x) * c.dir) % 960 + 960) % 960 - 35;   // each lane has a container truck (~35 px longer than a car)
       let tgt = c.tgt;
       if (gap < 160) tgt = Math.min(tgt, Math.max(0, ld.v + (gap - 100) * 1.2));   // 跟車:太近就減速
       c.v += Math.max(-90 * dt, Math.min(45 * dt, tgt - c.v));
@@ -6329,6 +7107,7 @@ init().then(g => {
   };
   let last = performance.now();
   const frame = now => {
+    if (LD.done) adaptQ(now - last);
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     const sdt = dt * gs; // 遊戲時間 = 真實時間 x 速度倍率
@@ -6511,7 +7290,8 @@ init().then(g => {
     if (flashA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [flashC[0], flashC[1], flashC[2], flashA], kind: 2 });
     if (pauseA > 0.01) scene.push({ x: 0, y: 0, w: W, h: H, color: [0, 0, 0, pauseA * 0.55], kind: 2 });
     fitCanvas();
-    render(g, scene, [lx, ly, t % 20000, nightCur, wxCur[0], wxCur[1], wxCur[2], qLv, ...actU], QUAL[qLv]);
+    render(g, scene, [lx, ly, t % 20000, nightCur, wxCur[0], wxCur[1], wxCur[2], qLv, ...actU], curQ());
+    if (!LD.done && !LD.wait) { LD.wait = true; ldWaitGPU(g).then(() => ldDone(false)); }   // keep the bar until the GPU has really finished the first frame
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
