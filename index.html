@@ -260,6 +260,21 @@ fn lane(t: f32, speed: f32, ph: f32, dir: f32) -> f32 {
   let f = fract(t * speed / 960.0 + ph) * 960.0;
   return select(880.0 - f, f - 80.0, dir > 0.0);
 }
+// meadow animals wander in any direction: x sweeps back and forth with a wobble, z (depth, + = nearer/lower) drifts slowly
+fn wanX(t: f32, v: f32, ph: f32) -> f32 {
+  let a = t * v / 360.0 + ph * 6.2832;
+  return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
+}
+fn wanF(t: f32, v: f32, ph: f32) -> f32 {
+  let a = t * v / 360.0 + ph * 6.2832;
+  return step(0.0, 360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) * 2.0 - 1.0;
+}
+fn wanZ(t: f32, v: f32, ph: f32) -> f32 {
+  return 6.0 * sin(t * v / 230.0 + ph * 11.0);
+}
+// JS actor animals pack depth + facing into w: w = z + 100 * face
+fn actF(w: f32) -> f32 { return step(0.0, w) * 2.0 - 1.0; }
+fn actZ(w: f32) -> f32 { return w - 100.0 * actF(w); }
 fn smin(a: f32, b: f32, k: f32) -> f32 {
   let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -1240,51 +1255,59 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   }
   return c;
 }
-// driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
+// driveways from each mountain cabin down to the winding mountain road; each cabin's car drives out along the road until it leaves the screen,
+// and later comes back from off screen along the road and turns up its driveway.
 // mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only;
 // mode 2 (night, pass col = 0): returns the moving cars' headlights + beam and red tail lights as added light
 fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
   let sc: f32 = t * 0.010;
-  let xs: f32 = (p.x / 600.0) * 2.1 + sc;
-  let id0: f32 = floor(xs * 1.8);
+  let idL: f32 = floor(sc * 1.8) - 1.0;   // cabins from just left of the screen to just right of it
   var c: vec3f = col;
-  for (var k: i32 = -1; k < 2; k = k + 1) {
-    let id: f32 = id0 + f32(k);
-    let b: vec2f = cabinAt(id, sc);
-    if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
+  for (var k: i32 = 0; k < 8; k = k + 1) {
+    let id: f32 = idL + f32(k);
+    let xsC: f32 = (id + 0.30 + 0.40 * hash1(id * 7.3 + 1.0)) / 1.8;
+    let bx: f32 = (xsC - sc) / 2.1 * 600.0;
     let s: f32 = sign(hash1(id * 4.9 + 3.3) - 0.5);
+    let xr: f32 = bx + 40.0 * s;
+    // timing (50 s): parked, down the driveway, along the road off screen, away, back along the road, up the driveway, parked
+    let ph: f32 = fract(t / 50.0 + hash1(id * 2.3 + 0.7));
+    let goOut: f32 = step(0.30, ph) * (1.0 - step(0.60, ph));
+    let comeIn: f32 = step(0.62, ph) * (1.0 - step(0.92, ph));
+    let away: f32 = step(0.60, ph) * (1.0 - step(0.62, ph));
+    let Dr: f32 = max(max(mix(xr + 40.0, 840.0 - xr, step(0.0, s)), 0.0), 300.0);   // road distance to beyond the screen edge
+    let onRoad: f32 = goOut * step(0.36, ph) + comeIn * (1.0 - step(0.86, ph));
+    let roadD: f32 = goOut * max(ph - 0.36, 0.0) / 0.24 * Dr + comeIn * max(0.86 - ph, 0.0) / 0.24 * Dr;
+    let u: f32 = goOut * clamp((ph - 0.30) / 0.06, 0.0, 1.0) + comeIn * clamp((0.92 - ph) / 0.06, 0.0, 1.0);
+    let inDrive: bool = abs(p.x - bx) < 46.0;
+    let carX: f32 = mix(bx + s * (13.0 + 27.0 * u), xr + s * roadD, onRoad);
+    if (!inDrive && abs(p.x - carX) > 36.0) { continue; }
+    let b: vec2f = vec2f(bx, (0.575 - 0.15 * ridge(xsC, 11.0)) * 600.0 + 3.5);
+    if (p.y < b.y - 10.0 || p.y > b.y + 50.0) { continue; }
     let P0: vec2f = b + vec2f(13.0 * s, 0.3);
-    let xr: f32 = b.x + 40.0 * s;
     let P2: vec2f = vec2f(xr, mRoadY(xr, sc));
     let Pm: vec2f = vec2f(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
-    // gravel driveway with a small parking pad beside the cabin
-    let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
     if (mode < 0.5) {
-      c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      if (inDrive) {
+        // gravel driveway with a small parking pad beside the cabin
+        let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
+        c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      }
       continue;
     }
-    // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
-    let ph: f32 = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
-    let goOut: f32 = step(0.35, ph) * (1.0 - step(0.50, ph));
-    let comeIn: f32 = step(0.70, ph) * (1.0 - step(0.85, ph));
-    let away: f32 = step(0.50, ph) * (1.0 - step(0.70, ph));
-    let w: f32 = clamp((ph - 0.35) / 0.15, 0.0, 1.0) * (1.0 - step(0.70, ph)) + (1.0 - clamp((ph - 0.70) / 0.15, 0.0, 1.0)) * step(0.70, ph);   // 0 = at home, 1 = far along the road
-    let a: f32 = (1.0 - away) * (1.0 - smoothstep(0.88, 1.0, w));   // fades only far down the road
-    if (a < 0.01) { continue; }
+    if (away > 0.5) { continue; }
+    // position on the driveway polyline, or on the road
     let L1: f32 = length(Pm - P0);
     let L2: f32 = length(P2 - Pm);
-    let ud: f32 = clamp(w / 0.4, 0.0, 1.0);   // first 40 %: driveway
-    let dp: f32 = ud * (L1 + L2);
+    let dp: f32 = u * (L1 + L2);
     let seg2: f32 = step(L1, dp);
     let A: vec2f = mix(P0, Pm, seg2);
     let B: vec2f = mix(Pm, P2, seg2);
     var cp: vec2f = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
-    var sl: f32 = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, ud) * (1.0 - step(0.999, ud));
-    let onRoad: f32 = step(0.4, w);   // last 60 %: along the mountain road, away from the cabin
-    let rx: f32 = xr + s * max(w - 0.4, 0.0) / 0.6 * 70.0;
+    var sl: f32 = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, u) * (1.0 - step(0.999, u));
+    let rx: f32 = xr + s * roadD;
     cp = mix(cp, vec2f(rx, mRoadY(rx, sc)), onRoad);
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
-    let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
+    let fx: f32 = s * (1.0 - 2.0 * (1.0 - goOut));   // heading: toward the road / screen edge when leaving, toward home otherwise
     // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
     let ang: f32 = atan(clamp(sl * fx, -0.58, 0.58));
     let ca: f32 = cos(ang);
@@ -1292,21 +1315,19 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
     let dm: vec2f = vec2f((p.x - cp.x) * fx, p.y - cp.y);
     let q: vec2f = vec2f(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
     if (mode > 1.5) {
-      let mv: f32 = goOut + comeIn + onRoad * (1.0 - away);   // lights on only while driving
+      let mv: f32 = goOut + comeIn;   // lights on only while driving
       let gl: f32 = exp(-length(q - vec2f(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
       let tl: f32 = exp(-length(q - vec2f(-3.4, -1.4)) * 1.0) * 0.7;
-      c = c + (vec3f(1.0, 0.92, 0.70) * gl + vec3f(1.0, 0.15, 0.10) * tl) * a * min(mv, 1.0);
+      c = c + (vec3f(1.0, 0.92, 0.70) * gl + vec3f(1.0, 0.15, 0.10) * tl) * min(mv, 1.0);
       continue;
     }
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     let hc: f32 = hash1(id * 6.1 + 2.0);
     let bc: vec3f = mix(mix(vec3f(0.78, 0.14, 0.12), vec3f(0.16, 0.34, 0.66), step(0.33, hc)), vec3f(0.90, 0.88, 0.82), step(0.66, hc));
-    var cc: vec3f = c;
-    cc = mix(cc, bc * (0.85 + 0.25 * smoothstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2f(0.0, -1.3), vec2f(3.3, 1.0), 0.5)));
-    cc = mix(cc, bc * 0.85, cov(sdRBox(q, vec2f(-0.4, -2.7), vec2f(1.8, 0.8), 0.45)));
-    cc = mix(cc, vec3f(0.55, 0.70, 0.85), cov(sdBox(q, vec2f(0.0, -2.7), vec2f(1.1, 0.45))));
-    cc = mix(cc, vec3f(0.08, 0.08, 0.09), cov(min(length(q - vec2f(2.0, -0.2)), length(q - vec2f(-2.0, -0.2))) - 0.75));
-    c = mix(c, cc, a);
+    c = mix(c, bc * (0.85 + 0.25 * smoothstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2f(0.0, -1.3), vec2f(3.3, 1.0), 0.5)));
+    c = mix(c, bc * 0.85, cov(sdRBox(q, vec2f(-0.4, -2.7), vec2f(1.8, 0.8), 0.45)));
+    c = mix(c, vec3f(0.55, 0.70, 0.85), cov(sdBox(q, vec2f(0.0, -2.7), vec2f(1.1, 0.45))));
+    c = mix(c, vec3f(0.08, 0.08, 0.09), cov(min(length(q - vec2f(2.0, -0.2)), length(q - vec2f(-2.0, -0.2))) - 0.75));
   }
   return c;
 }
@@ -2445,22 +2466,22 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
 
     // ---- grazing animals ----
     // positions and walk / run / dash / stop states come from the JS actor simulation (u.act)
-    col = lie(col, cowObj(col, p, 408.0 + slp * 5.60, 0.80, 1.0, 0.0, u.act[0]), p, 408.0, slp);
-    col = lie(col, cowObj(col, p, 402.0 + slp * 4.90, 0.70, -1.0, 1.0, u.act[1]), p, 402.0, slp);
-    col = lie(col, sheepObj(col, p, 395.0 + slp * 2.08, 0.65, 1.0, u.act[2]), p, 395.0, slp);
-    col = lie(col, sheepObj(col, p, 397.0 + slp * 1.92, 0.60, 1.0, u.act[3]), p, 397.0, slp);
-    col = lie(col, sheepObj(col, p, 413.0 + slp * 2.40, 0.75, -1.0, u.act[4]), p, 413.0, slp);
+    { let aa = u.act[0]; let az = actZ(aa.w); col = lie(col, cowObj(col, p, 408.0 + az + slp * 5.60, 0.80 * (1.0 + 0.015 * az), actF(aa.w), 0.0, aa), p, 408.0 + az, slp); }
+    { let aa = u.act[1]; let az = actZ(aa.w); col = lie(col, cowObj(col, p, 402.0 + az + slp * 4.90, 0.70 * (1.0 + 0.015 * az), actF(aa.w), 1.0, aa), p, 402.0 + az, slp); }
+    { let aa = u.act[2]; let az = actZ(aa.w); col = lie(col, sheepObj(col, p, 395.0 + az + slp * 2.08, 0.65 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 395.0 + az, slp); }
+    { let aa = u.act[3]; let az = actZ(aa.w); col = lie(col, sheepObj(col, p, 397.0 + az + slp * 1.92, 0.60 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 397.0 + az, slp); }
+    { let aa = u.act[4]; let az = actZ(aa.w); col = lie(col, sheepObj(col, p, 413.0 + az + slp * 2.40, 0.75 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 413.0 + az, slp); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    col = lie(col, quadObj(col, p, 392.0 + slp * 8.78, 0.66, 1.0, lane(aclk, 15.0, 0.05, 1.0), aclk * 4.0, vec4f(15.0, 6.5, 14.0, 12.0), vec4f(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), p, 392.0, slp);
-    col = lie(col, quadObj(col, p, 396.0 + slp * 7.90, 0.64, -1.0, lane(aclk, 11.0, 0.30, -1.0), aclk * 4.5, vec4f(11.0, 4.8, 13.0, 10.0), vec4f(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), p, 396.0, slp);
-    col = lie(col, quadObj(col, p, 400.0 + slp * 4.22, 0.74, 1.0, lane(aclk, 9.0, 0.62, 1.0), aclk * 5.0, vec4f(8.5, 4.2, 6.0, 3.0), vec4f(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), p, 400.0, slp);
-    col = lie(col, quadObj(col, p, 403.0 + slp * 6.08, 0.64, -1.0, lane(aclk, 12.0, 0.78, -1.0), aclk * 5.0, vec4f(12.0, 5.4, 10.0, 7.0), vec4f(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), p, 403.0, slp);
-    col = lie(col, quadObj(col, p, 411.0 + slp * 2.46, 0.74, 1.0, lane(aclk, 8.0, 0.48, 1.0), aclk * 6.0, vec4f(9.5, 5.6, 3.5, 1.5), vec4f(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), p, 411.0, slp);
-    col = lie(col, quadObj(col, p, 414.0 + slp * 8.25, 0.62, -1.0, lane(aclk, 10.0, 0.90, -1.0), aclk * 4.0, vec4f(10.0, 6.2, 14.0, 15.0), vec4f(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), p, 414.0, slp);
-    col = lie(col, quadObj(col, p, 418.0 + slp * 7.90, 0.64, 1.0, lane(aclk, 14.0, 0.12, 1.0), aclk * 4.2, vec4f(13.5, 6.0, 13.0, 10.0), vec4f(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), p, 418.0, slp);
-    col = lie(col, quadObj(col, p, 421.0 + slp * 4.33, 0.76, -1.0, lane(aclk, 22.0, 0.55, -1.0), aclk * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), p, 421.0, slp);
-    col = lie(col, quadObj(col, p, 424.0 + slp * 2.83, 0.85, 1.0, lane(aclk, 13.0, 0.40, 1.0), aclk * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), p, 424.0, slp);
-    col = lie(col, henObj(col, p, 426.0 + slp * 3.6, 0.90, -1.0, lane(aclk, 6.0, 0.85, -1.0), aclk * 5.0, aclk, vec3f(0.95, 0.93, 0.88)), p, 426.0, slp);
+    { let wz = wanZ(aclk, 15.0, 0.05); col = lie(col, quadObj(col, p, 392.0 + wz + slp * 8.78, 0.66 * (1.0 + 0.015 * wz), wanF(aclk, 15.0, 0.05), wanX(aclk, 15.0, 0.05), aclk * 4.0, vec4f(15.0, 6.5, 14.0, 12.0), vec4f(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3f(0.45, 0.28, 0.14), vec3f(0.12, 0.08, 0.06)), p, 392.0 + wz, slp); }
+    { let wz = wanZ(aclk, 11.0, 0.30); col = lie(col, quadObj(col, p, 396.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 11.0, 0.30), wanX(aclk, 11.0, 0.30), aclk * 4.5, vec4f(11.0, 4.8, 13.0, 10.0), vec4f(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3f(0.70, 0.50, 0.30), vec3f(0.85, 0.78, 0.62)), p, 396.0 + wz, slp); }
+    { let wz = wanZ(aclk, 9.0, 0.62); col = lie(col, quadObj(col, p, 400.0 + wz + slp * 4.22, 0.74 * (1.0 + 0.015 * wz), wanF(aclk, 9.0, 0.62), wanX(aclk, 9.0, 0.62), aclk * 5.0, vec4f(8.5, 4.2, 6.0, 3.0), vec4f(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3f(0.92, 0.90, 0.85), vec3f(0.35, 0.30, 0.25)), p, 400.0 + wz, slp); }
+    { let wz = wanZ(aclk, 12.0, 0.78); col = lie(col, quadObj(col, p, 403.0 + wz + slp * 6.08, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 12.0, 0.78), wanX(aclk, 12.0, 0.78), aclk * 5.0, vec4f(12.0, 5.4, 10.0, 7.0), vec4f(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3f(0.55, 0.54, 0.54), vec3f(0.88, 0.84, 0.78)), p, 403.0 + wz, slp); }
+    { let wz = wanZ(aclk, 8.0, 0.48); col = lie(col, quadObj(col, p, 411.0 + wz + slp * 2.46, 0.74 * (1.0 + 0.015 * wz), wanF(aclk, 8.0, 0.48), wanX(aclk, 8.0, 0.48), aclk * 6.0, vec4f(9.5, 5.6, 3.5, 1.5), vec4f(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3f(0.95, 0.65, 0.68), vec3f(0.85, 0.50, 0.55)), p, 411.0 + wz, slp); }
+    { let wz = wanZ(aclk, 10.0, 0.90); col = lie(col, quadObj(col, p, 414.0 + wz + slp * 8.25, 0.62 * (1.0 + 0.015 * wz), wanF(aclk, 10.0, 0.90), wanX(aclk, 10.0, 0.90), aclk * 4.0, vec4f(10.0, 6.2, 14.0, 15.0), vec4f(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3f(0.93, 0.88, 0.78), vec3f(0.55, 0.42, 0.30)), p, 414.0 + wz, slp); }
+    { let wz = wanZ(aclk, 14.0, 0.12); col = lie(col, quadObj(col, p, 418.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 14.0, 0.12), wanX(aclk, 14.0, 0.12), aclk * 4.2, vec4f(13.5, 6.0, 13.0, 10.0), vec4f(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3f(0.96, 0.96, 0.95), vec3f(0.08, 0.08, 0.09)), p, 418.0 + wz, slp); }
+    { let wz = wanZ(aclk, 22.0, 0.55); col = lie(col, quadObj(col, p, 421.0 + wz + slp * 4.33, 0.76 * (1.0 + 0.015 * wz), wanF(aclk, 22.0, 0.55), wanX(aclk, 22.0, 0.55), aclk * 7.0, vec4f(8.5, 3.6, 6.0, 2.0), vec4f(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3f(0.88, 0.42, 0.12), vec3f(0.12, 0.08, 0.06)), p, 421.0 + wz, slp); }
+    { let wz = wanZ(aclk, 13.0, 0.40); col = lie(col, quadObj(col, p, 424.0 + wz + slp * 2.83, 0.85 * (1.0 + 0.015 * wz), wanF(aclk, 13.0, 0.40), wanX(aclk, 13.0, 0.40), aclk * 8.0, vec4f(4.8, 3.0, 3.5, 1.5), vec4f(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3f(0.72, 0.66, 0.58), vec3f(0.97, 0.97, 0.97)), p, 424.0 + wz, slp); }
+    { let wz = wanZ(aclk, 6.0, 0.85); col = lie(col, henObj(col, p, 426.0 + wz + slp * 3.6, 0.90 * (1.0 + 0.015 * wz), wanF(aclk, 6.0, 0.85), wanX(aclk, 6.0, 0.85), aclk * 5.0, aclk, vec3f(0.95, 0.93, 0.88)), p, 426.0 + wz, slp); }
     col = campfire(col, p, t, u.night);   // night only: bonfire, dancers, ring of torches on the back meadow
     col = treeRow(col, p, 429.0, 150.0, 1.0, t * 5.0, 7.0, 0.55, 0.0, t + 2.6);
 
@@ -2530,7 +2551,7 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, u.act[18].x);
     col = padSmoke(col, p, ${PAD_X}.0, ${PAD_Y}.0 + 8.0, u.act[17].z, t);
     col = lawnScene(col, p, aux.y, aux.z, u.act[27].x);
-    col = lie(col, dogObj(col, p, 530.0 + slp * 5.6, 1.0, 1.0, u.act[10], t), p, 530.0, slp);
+    { let aa = u.act[10]; let az = actZ(aa.w); col = lie(col, dogObj(col, p, 530.0 + az + slp * 5.6, 1.0 * (1.0 + 0.010 * az), actF(aa.w), aa, t), p, 530.0 + az, slp); }
 
     // ---- birds: a flapping V-formation up high + a few far-away ones (they roost at night) ----
     let cBird: vec3f = col;
@@ -2755,6 +2776,19 @@ float lane(float t, float speed, float ph, float dir) {
   float f = (fract((((t * speed) / 960.0) + ph)) * 960.0);
   return ((dir > 0.0) ? (f - 80.0) : (880.0 - f));
 }
+float wanX(float t, float v, float ph) {
+  float a = t * v / 360.0 + ph * 6.2832;
+  return 400.0 + 360.0 * sin(a) + 60.0 * sin(2.3 * a + ph * 19.0);
+}
+float wanF(float t, float v, float ph) {
+  float a = t * v / 360.0 + ph * 6.2832;
+  return step(0.0, 360.0 * cos(a) + 138.0 * cos(2.3 * a + ph * 19.0)) * 2.0 - 1.0;
+}
+float wanZ(float t, float v, float ph) {
+  return 6.0 * sin(t * v / 230.0 + ph * 11.0);
+}
+float actF(float w) { return step(0.0, w) * 2.0 - 1.0; }
+float actZ(float w) { return w - 100.0 * actF(w); }
 float smin(float a, float b, float k) {
   float h = clamp((0.5 + ((0.5 * ((b - a))) / k)), 0.0, 1.0);
   return (mix(b, a, h) - ((k * h) * ((1.0 - h))));
@@ -3718,51 +3752,59 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
   return c;
 }
 // night: warm light in the cabin windows + a soft glow around them
-// driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
+// driveways from each mountain cabin down to the winding mountain road; each cabin's car drives out along the road until it leaves the screen,
+// and later comes back from off screen along the road and turns up its driveway.
 // mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only;
 // mode 2 (night, pass col = 0): returns the moving cars' headlights + beam and red tail lights as added light
 vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
   float sc = t * 0.010;
-  float xs = (p.x / 600.0) * 2.1 + sc;
-  float id0 = floor(xs * 1.8);
+  float idL = floor(sc * 1.8) - 1.0;   // cabins from just left of the screen to just right of it
   vec3 c = col;
-  for (int k = -1; k < 2; k = k + 1) {
-    float id = id0 + float(k);
-    vec2 b = cabinAt(id, sc);
-    if (abs(p.x - b.x) > 104.0 || p.y < b.y - 8.0 || p.y > b.y + 44.0) { continue; }
+  for (int k = 0; k < 8; k = k + 1) {
+    float id = idL + float(k);
+    float xsC = (id + 0.30 + 0.40 * hash1(id * 7.3 + 1.0)) / 1.8;
+    float bx = (xsC - sc) / 2.1 * 600.0;
     float s = sign(hash1(id * 4.9 + 3.3) - 0.5);
+    float xr = bx + 40.0 * s;
+    // timing (50 s): parked, down the driveway, along the road off screen, away, back along the road, up the driveway, parked
+    float ph = fract(t / 50.0 + hash1(id * 2.3 + 0.7));
+    float goOut = step(0.30, ph) * (1.0 - step(0.60, ph));
+    float comeIn = step(0.62, ph) * (1.0 - step(0.92, ph));
+    float away = step(0.60, ph) * (1.0 - step(0.62, ph));
+    float Dr = max(max(mix(xr + 40.0, 840.0 - xr, step(0.0, s)), 0.0), 300.0);   // road distance to beyond the screen edge
+    float onRoad = goOut * step(0.36, ph) + comeIn * (1.0 - step(0.86, ph));
+    float roadD = goOut * max(ph - 0.36, 0.0) / 0.24 * Dr + comeIn * max(0.86 - ph, 0.0) / 0.24 * Dr;
+    float u = goOut * clamp((ph - 0.30) / 0.06, 0.0, 1.0) + comeIn * clamp((0.92 - ph) / 0.06, 0.0, 1.0);
+    bool inDrive = abs(p.x - bx) < 46.0;
+    float carX = mix(bx + s * (13.0 + 27.0 * u), xr + s * roadD, onRoad);
+    if (!inDrive && abs(p.x - carX) > 36.0) { continue; }
+    vec2 b = vec2(bx, (0.575 - 0.15 * ridge(xsC, 11.0)) * 600.0 + 3.5);
+    if (p.y < b.y - 10.0 || p.y > b.y + 50.0) { continue; }
     vec2 P0 = b + vec2(13.0 * s, 0.3);
-    float xr = b.x + 40.0 * s;
     vec2 P2 = vec2(xr, mRoadY(xr, sc));
     vec2 Pm = vec2(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
-    // gravel driveway with a small parking pad beside the cabin
-    float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
     if (mode < 0.5) {
-      c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      if (inDrive) {
+        // gravel driveway with a small parking pad beside the cabin
+        float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
+        c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      }
       continue;
     }
-    // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
-    float ph = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
-    float goOut = step(0.35, ph) * (1.0 - step(0.50, ph));
-    float comeIn = step(0.70, ph) * (1.0 - step(0.85, ph));
-    float away = step(0.50, ph) * (1.0 - step(0.70, ph));
-    float w = clamp((ph - 0.35) / 0.15, 0.0, 1.0) * (1.0 - step(0.70, ph)) + (1.0 - clamp((ph - 0.70) / 0.15, 0.0, 1.0)) * step(0.70, ph);   // 0 = at home, 1 = far along the road
-    float a = (1.0 - away) * (1.0 - sstep(0.88, 1.0, w));   // fades only far down the road
-    if (a < 0.01) { continue; }
+    if (away > 0.5) { continue; }
+    // position on the driveway polyline, or on the road
     float L1 = length(Pm - P0);
     float L2 = length(P2 - Pm);
-    float ud = clamp(w / 0.4, 0.0, 1.0);   // first 40 %: driveway
-    float dp = ud * (L1 + L2);
+    float dp = u * (L1 + L2);
     float seg2 = step(L1, dp);
     vec2 A = mix(P0, Pm, seg2);
     vec2 B = mix(Pm, P2, seg2);
     vec2 cp = A + (B - A) * clamp((dp - L1 * seg2) / max(mix(L1, L2, seg2), 0.001), 0.0, 1.0);
-    float sl = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, ud) * (1.0 - step(0.999, ud));
-    float onRoad = step(0.4, w);   // last 60 %: along the mountain road, away from the cabin
-    float rx = xr + s * max(w - 0.4, 0.0) / 0.6 * 70.0;
+    float sl = (B.y - A.y) / max(abs(B.x - A.x), 0.5) * sign(B.x - A.x) * step(0.001, u) * (1.0 - step(0.999, u));
+    float rx = xr + s * roadD;
     cp = mix(cp, vec2(rx, mRoadY(rx, sc)), onRoad);
     sl = mix(sl, (mRoadY(rx + 2.0, sc) - mRoadY(rx - 2.0, sc)) * 0.25, onRoad);
-    float fx = s * (1.0 - 2.0 * (1.0 - goOut)) * (1.0 - onRoad) + s * (1.0 - 2.0 * comeIn) * onRoad;   // heading of travel
+    float fx = s * (1.0 - 2.0 * (1.0 - goOut));   // heading: toward the road / screen edge when leaving, toward home otherwise
     // rotate (not shear) the car onto the slope so it keeps its length; tilt limited to about 30 degrees
     float ang = atan(clamp(sl * fx, -0.58, 0.58));
     float ca = cos(ang);
@@ -3770,21 +3812,19 @@ vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
     vec2 dm = vec2((p.x - cp.x) * fx, p.y - cp.y);
     vec2 q = vec2(ca * dm.x + sa * dm.y, -sa * dm.x + ca * dm.y);
     if (mode > 1.5) {
-      float mv = goOut + comeIn + onRoad * (1.0 - away);   // lights on only while driving
+      float mv = goOut + comeIn;   // lights on only while driving
       float gl = exp(-length(q - vec2(3.4, -1.4)) * 0.8) * 0.9 + exp(-abs(q.y + 1.0) * 0.5) * exp(-(q.x - 3.4) * 0.08) * 0.35 * step(3.4, q.x);
       float tl = exp(-length(q - vec2(-3.4, -1.4)) * 1.0) * 0.7;
-      c = c + (vec3(1.0, 0.92, 0.70) * gl + vec3(1.0, 0.15, 0.10) * tl) * a * min(mv, 1.0);
+      c = c + (vec3(1.0, 0.92, 0.70) * gl + vec3(1.0, 0.15, 0.10) * tl) * min(mv, 1.0);
       continue;
     }
     if (abs(q.x) > 5.0 || q.y < -5.0 || q.y > 2.0) { continue; }
     float hc = hash1(id * 6.1 + 2.0);
     vec3 bc = mix(mix(vec3(0.78, 0.14, 0.12), vec3(0.16, 0.34, 0.66), step(0.33, hc)), vec3(0.90, 0.88, 0.82), step(0.66, hc));
-    vec3 cc = c;
-    cc = mix(cc, bc * (0.85 + 0.25 * sstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2(0.0, -1.3), vec2(3.3, 1.0), 0.5)));
-    cc = mix(cc, bc * 0.85, cov(sdRBox(q, vec2(-0.4, -2.7), vec2(1.8, 0.8), 0.45)));
-    cc = mix(cc, vec3(0.55, 0.70, 0.85), cov(sdBox(q, vec2(0.0, -2.7), vec2(1.1, 0.45))));
-    cc = mix(cc, vec3(0.08, 0.08, 0.09), cov(min(length(q - vec2(2.0, -0.2)), length(q - vec2(-2.0, -0.2))) - 0.75));
-    c = mix(c, cc, a);
+    c = mix(c, bc * (0.85 + 0.25 * sstep(0.0, -2.5, q.y)), cov(sdRBox(q, vec2(0.0, -1.3), vec2(3.3, 1.0), 0.5)));
+    c = mix(c, bc * 0.85, cov(sdRBox(q, vec2(-0.4, -2.7), vec2(1.8, 0.8), 0.45)));
+    c = mix(c, vec3(0.55, 0.70, 0.85), cov(sdBox(q, vec2(0.0, -2.7), vec2(1.1, 0.45))));
+    c = mix(c, vec3(0.08, 0.08, 0.09), cov(min(length(q - vec2(2.0, -0.2)), length(q - vec2(-2.0, -0.2))) - 0.75));
   }
   return c;
 }
@@ -4947,22 +4987,22 @@ void main() {
     }
     col = treeRow(col, p, 378.0, 64.0, 0.55, (t * 3.0), 1.0, 0.75, 0.30, t);
     col = treeRow(col, p, 392.0, 96.0, 0.72, t * 4.0, 3.0, 0.50, 0.15, t + 1.3);
-    col = lie(col, cowObj(col, p, 408.0 + slp * 5.60, 0.80, 1.0, 0.0, uU[2]), p, 408.0, slp);
-    col = lie(col, cowObj(col, p, 402.0 + slp * 4.90, 0.70, (-1.0), 1.0, uU[3]), p, 402.0, slp);
-    col = lie(col, sheepObj(col, p, 395.0 + slp * 2.08, 0.65, 1.0, uU[4]), p, 395.0, slp);
-    col = lie(col, sheepObj(col, p, 397.0 + slp * 1.92, 0.60, 1.0, uU[5]), p, 397.0, slp);
-    col = lie(col, sheepObj(col, p, 413.0 + slp * 2.40, 0.75, (-1.0), uU[6]), p, 413.0, slp);
+    { vec4 aa = uU[2]; float az = actZ(aa.w); col = lie(col, cowObj(col, p, 408.0 + az + slp * 5.60, 0.80 * (1.0 + 0.015 * az), actF(aa.w), 0.0, aa), p, 408.0 + az, slp); }
+    { vec4 aa = uU[3]; float az = actZ(aa.w); col = lie(col, cowObj(col, p, 402.0 + az + slp * 4.90, 0.70 * (1.0 + 0.015 * az), actF(aa.w), 1.0, aa), p, 402.0 + az, slp); }
+    { vec4 aa = uU[4]; float az = actZ(aa.w); col = lie(col, sheepObj(col, p, 395.0 + az + slp * 2.08, 0.65 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 395.0 + az, slp); }
+    { vec4 aa = uU[5]; float az = actZ(aa.w); col = lie(col, sheepObj(col, p, 397.0 + az + slp * 1.92, 0.60 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 397.0 + az, slp); }
+    { vec4 aa = uU[6]; float az = actZ(aa.w); col = lie(col, sheepObj(col, p, 413.0 + az + slp * 2.40, 0.75 * (1.0 + 0.015 * az), actF(aa.w), aa), p, 413.0 + az, slp); }
     // ---- 10 more back-meadow animals: horse, deer, goat, donkey, pig, llama, zebra, fox, rabbit, hen (time-driven) ----
-    col = lie(col, quadObj(col, p, 392.0 + slp * 8.78, 0.66, 1.0, lane(aclk, 15.0, 0.05, 1.0), aclk * 4.0, vec4(15.0, 6.5, 14.0, 12.0), vec4(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), p, 392.0, slp);
-    col = lie(col, quadObj(col, p, 396.0 + slp * 7.90, 0.64, -1.0, lane(aclk, 11.0, 0.30, -1.0), aclk * 4.5, vec4(11.0, 4.8, 13.0, 10.0), vec4(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), p, 396.0, slp);
-    col = lie(col, quadObj(col, p, 400.0 + slp * 4.22, 0.74, 1.0, lane(aclk, 9.0, 0.62, 1.0), aclk * 5.0, vec4(8.5, 4.2, 6.0, 3.0), vec4(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), p, 400.0, slp);
-    col = lie(col, quadObj(col, p, 403.0 + slp * 6.08, 0.64, -1.0, lane(aclk, 12.0, 0.78, -1.0), aclk * 5.0, vec4(12.0, 5.4, 10.0, 7.0), vec4(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), p, 403.0, slp);
-    col = lie(col, quadObj(col, p, 411.0 + slp * 2.46, 0.74, 1.0, lane(aclk, 8.0, 0.48, 1.0), aclk * 6.0, vec4(9.5, 5.6, 3.5, 1.5), vec4(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), p, 411.0, slp);
-    col = lie(col, quadObj(col, p, 414.0 + slp * 8.25, 0.62, -1.0, lane(aclk, 10.0, 0.90, -1.0), aclk * 4.0, vec4(10.0, 6.2, 14.0, 15.0), vec4(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), p, 414.0, slp);
-    col = lie(col, quadObj(col, p, 418.0 + slp * 7.90, 0.64, 1.0, lane(aclk, 14.0, 0.12, 1.0), aclk * 4.2, vec4(13.5, 6.0, 13.0, 10.0), vec4(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), p, 418.0, slp);
-    col = lie(col, quadObj(col, p, 421.0 + slp * 4.33, 0.76, -1.0, lane(aclk, 22.0, 0.55, -1.0), aclk * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), p, 421.0, slp);
-    col = lie(col, quadObj(col, p, 424.0 + slp * 2.83, 0.85, 1.0, lane(aclk, 13.0, 0.40, 1.0), aclk * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), p, 424.0, slp);
-    col = lie(col, henObj(col, p, 426.0 + slp * 3.6, 0.90, -1.0, lane(aclk, 6.0, 0.85, -1.0), aclk * 5.0, aclk, vec3(0.95, 0.93, 0.88)), p, 426.0, slp);
+    { float wz = wanZ(aclk, 15.0, 0.05); col = lie(col, quadObj(col, p, 392.0 + wz + slp * 8.78, 0.66 * (1.0 + 0.015 * wz), wanF(aclk, 15.0, 0.05), wanX(aclk, 15.0, 0.05), aclk * 4.0, vec4(15.0, 6.5, 14.0, 12.0), vec4(3.4, 9.0, 1.0, 1.0 * (1.0 - slp)), vec3(0.45, 0.28, 0.14), vec3(0.12, 0.08, 0.06)), p, 392.0 + wz, slp); }
+    { float wz = wanZ(aclk, 11.0, 0.30); col = lie(col, quadObj(col, p, 396.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 11.0, 0.30), wanX(aclk, 11.0, 0.30), aclk * 4.5, vec4(11.0, 4.8, 13.0, 10.0), vec4(2.6, 3.0, 2.0, 1.0 * (1.0 - slp)), vec3(0.70, 0.50, 0.30), vec3(0.85, 0.78, 0.62)), p, 396.0 + wz, slp); }
+    { float wz = wanZ(aclk, 9.0, 0.62); col = lie(col, quadObj(col, p, 400.0 + wz + slp * 4.22, 0.74 * (1.0 + 0.015 * wz), wanF(aclk, 9.0, 0.62), wanX(aclk, 9.0, 0.62), aclk * 5.0, vec4(8.5, 4.2, 6.0, 3.0), vec4(2.4, 3.0, 3.0, 1.1 * (1.0 - slp)), vec3(0.92, 0.90, 0.85), vec3(0.35, 0.30, 0.25)), p, 400.0 + wz, slp); }
+    { float wz = wanZ(aclk, 12.0, 0.78); col = lie(col, quadObj(col, p, 403.0 + wz + slp * 6.08, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 12.0, 0.78), wanX(aclk, 12.0, 0.78), aclk * 5.0, vec4(12.0, 5.4, 10.0, 7.0), vec4(3.2, 7.0, 5.0, 1.0 * (1.0 - slp)), vec3(0.55, 0.54, 0.54), vec3(0.88, 0.84, 0.78)), p, 403.0 + wz, slp); }
+    { float wz = wanZ(aclk, 8.0, 0.48); col = lie(col, quadObj(col, p, 411.0 + wz + slp * 2.46, 0.74 * (1.0 + 0.015 * wz), wanF(aclk, 8.0, 0.48), wanX(aclk, 8.0, 0.48), aclk * 6.0, vec4(9.5, 5.6, 3.5, 1.5), vec4(3.3, 3.0, 4.0, 1.3 * (1.0 - slp)), vec3(0.95, 0.65, 0.68), vec3(0.85, 0.50, 0.55)), p, 411.0 + wz, slp); }
+    { float wz = wanZ(aclk, 10.0, 0.90); col = lie(col, quadObj(col, p, 414.0 + wz + slp * 8.25, 0.62 * (1.0 + 0.015 * wz), wanF(aclk, 10.0, 0.90), wanX(aclk, 10.0, 0.90), aclk * 4.0, vec4(10.0, 6.2, 14.0, 15.0), vec4(2.4, 3.0, 6.0, 0.9 * (1.0 - slp)), vec3(0.93, 0.88, 0.78), vec3(0.55, 0.42, 0.30)), p, 414.0 + wz, slp); }
+    { float wz = wanZ(aclk, 14.0, 0.12); col = lie(col, quadObj(col, p, 418.0 + wz + slp * 7.90, 0.64 * (1.0 + 0.015 * wz), wanF(aclk, 14.0, 0.12), wanX(aclk, 14.0, 0.12), aclk * 4.2, vec4(13.5, 6.0, 13.0, 10.0), vec4(3.2, 8.0, 7.0, 1.0 * (1.0 - slp)), vec3(0.96, 0.96, 0.95), vec3(0.08, 0.08, 0.09)), p, 418.0 + wz, slp); }
+    { float wz = wanZ(aclk, 22.0, 0.55); col = lie(col, quadObj(col, p, 421.0 + wz + slp * 4.33, 0.76 * (1.0 + 0.015 * wz), wanF(aclk, 22.0, 0.55), wanX(aclk, 22.0, 0.55), aclk * 7.0, vec4(8.5, 3.6, 6.0, 2.0), vec4(2.3, 10.0, 8.0, 1.6 * (1.0 - slp)), vec3(0.88, 0.42, 0.12), vec3(0.12, 0.08, 0.06)), p, 421.0 + wz, slp); }
+    { float wz = wanZ(aclk, 13.0, 0.40); col = lie(col, quadObj(col, p, 424.0 + wz + slp * 2.83, 0.85 * (1.0 + 0.015 * wz), wanF(aclk, 13.0, 0.40), wanX(aclk, 13.0, 0.40), aclk * 8.0, vec4(4.8, 3.0, 3.5, 1.5), vec4(1.9, 1.5, 9.0, 1.0 * (1.0 - slp)), vec3(0.72, 0.66, 0.58), vec3(0.97, 0.97, 0.97)), p, 424.0 + wz, slp); }
+    { float wz = wanZ(aclk, 6.0, 0.85); col = lie(col, henObj(col, p, 426.0 + wz + slp * 3.6, 0.90 * (1.0 + 0.015 * wz), wanF(aclk, 6.0, 0.85), wanX(aclk, 6.0, 0.85), aclk * 5.0, aclk, vec3(0.95, 0.93, 0.88)), p, 426.0 + wz, slp); }
     col = campfire(col, p, t, uU[0].w);
     col = treeRow(col, p, 429.0, 150.0, 1.0, (t * 5.0), 7.0, 0.55, 0.0, t + 2.6);
     if (((p.y > 431.0) && (p.y < 487.0))) {
@@ -5024,7 +5064,7 @@ void main() {
     col = padFront(col, p, ${PAD_X}.0, ${PAD_Y}.0, uU[20].x);
     col = padSmoke(col, p, ${PAD_X}.0, (${PAD_Y}.0 + 8.0), uU[19].z, t);
     col = lawnScene(col, p, aux.y, aux.z, uU[29].x);
-    col = lie(col, dogObj(col, p, 530.0 + slp * 5.6, 1.0, 1.0, uU[12], t), p, 530.0, slp);
+    { vec4 aa = uU[12]; float az = actZ(aa.w); col = lie(col, dogObj(col, p, 530.0 + az + slp * 5.6, 1.0 * (1.0 + 0.010 * az), actF(aa.w), aa, t), p, 530.0 + az, slp); }
     vec3 cBird = col;
     for (int i = 0; (i < 5); i = (i + 1)) {
       float fi = float(i);
@@ -6025,7 +6065,7 @@ init().then(g => {
   // 夜晚:草皮上的人走路離場、動物躺下睡覺;天亮後人物走回來繼續活動
   let lawnPr = night ? 0 : 1, lawnDir = 1, lawnClk = 0, animClk = 0, sleepA = night ? 1 : 0;
   // ---- 背景角色:動物 / 行人會隨機 走路 / 跑步 / 停下(動物還會快跑衝刺一段距離),車子各自加減速並保持車距 ----
-  // 結果每幀以 uniform act[26] 傳給 shader:(x, 腿部相位, 擺腿幅度, 跑步程度;動物第 4 欄固定 0)
+  // 結果每幀以 uniform act[26] 傳給 shader:(x, 腿部相位, 擺腿幅度, 跑步程度;動物第 4 欄 = 深度 z + 100 × 朝向)
   const rnd = (a, b) => a + Math.random() * (b - a);
   const laneX = (ph, dir) => dir > 0 ? ph * 960 - 80 : 880 - ph * 960;
   const pick = pr => { let r = Math.random(), acc = 0; for (const k in pr) { acc += pr[k]; if (r < acc) return k; } return 'walk'; };
@@ -6035,17 +6075,17 @@ init().then(g => {
   const DUR = { walk: [1.5, 3.5], run: [2, 4.5], stop: [1, 2.5] }, DUR_P = { walk: [3, 8], run: [2, 5], stop: [1.5, 4] };
   const mkA = (ph, dir, walk, rate, o) => Object.assign({ x: laneX(ph, dir), dir, walk, rate, mode: 'walk', tm: rnd(0.5, 3), spd: walk, rf: 1, amp: 1, run: 0, phase: Math.random() * 6.28, left: 0 }, o);
   const actors = [
-    mkA(0.30, 1, 5, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] }),         // 0 乳牛
-    mkA(0.62, -1, 4, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] }),        // 1 棕牛
-    mkA(0.45, 1, 6, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),         // 2 綿羊
-    mkA(0.50, 1, 5.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),       // 3 綿羊
-    mkA(0.80, -1, 6.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] }),      // 4 綿羊
+    mkA(0.30, 1, 5, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] , zr: [-6, 6] }),         // 0 乳牛
+    mkA(0.62, -1, 4, 1.6, { animal: true, runK: 3.2, dashD: [70, 140] , zr: [-6, 6] }),        // 1 棕牛
+    mkA(0.45, 1, 6, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] , zr: [-6, 6] }),         // 2 綿羊
+    mkA(0.50, 1, 5.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] , zr: [-6, 6] }),       // 3 綿羊
+    mkA(0.80, -1, 6.5, 1.4, { animal: true, runK: 3.0, dashD: [60, 120] , zr: [-6, 6] }),      // 4 綿羊
     mkA(0.20, 1, 13, 5.5, { pr: P_PERSON }),                                     // 5 行人
     mkA(0.60, -1, 10, 5.0, { pr: P_PERSON }),                                    // 6 行人
     mkA(0.35, 1, 9, 5.0, { pr: P_PERSON }),                                      // 7 家長
     mkA(0.35 + 22 / 960, 1, 9, 6.5, { follow: 7 }),                              // 8 小孩:跟著家長
     mkA(0.85, 1, 12, 5.5, { pr: P_JOGGER, mode: 'run' }),                        // 9 慢跑者
-    mkA(0.40, 1, 18, 9.0, { animal: true, runK: 2.8, dashD: [150, 280] }),        // 10 小狗
+    mkA(0.40, 1, 18, 9.0, { animal: true, runK: 2.8, dashD: [150, 280] , zr: [-10, 12] }),        // 10 小狗
   ];
   // 人行道上的額外角色(act 20~25):2 位慢跑者、2 位溜滑板、2 位騎腳踏車
   const P_RIDER = { walk: 0.65, run: 0.35, stop: 0 };        // 騎車:一般騎 / 衝刺,不停車
@@ -6117,6 +6157,7 @@ init().then(g => {
         a.mode = pick(a.animal ? P_ANIMAL : a.pr);
         if (a.mode === 'dash') { a.left = rnd(a.dashD[0], a.dashD[1]); a.tm = 1; }
         else { const d = (a.animal ? DUR : DUR_P)[a.mode]; a.tm = rnd(d[0], d[1]); }
+        if (a.animal && Math.random() < 0.7) a.hd = Math.random() * 6.2832;   // 動物換動作時常改變方向:任意角度(左右、往遠方、往近處、斜走)
       }
       const runK = a.runK ?? (a.pr === P_JOGGER ? 2.5 : 2.4);
       let ts = a.walk, tr = 1, ta = 1, tRun = 0;
@@ -6126,7 +6167,15 @@ init().then(g => {
       const k = Math.min(1, dt * 4);
       a.spd += (ts - a.spd) * k; a.rf += (tr - a.rf) * k; a.amp += (ta - a.amp) * Math.min(1, dt * 6); a.run += (tRun - a.run) * Math.min(1, dt * 3);
       a.phase += a.rate * a.rf * dt;
-      a.x += a.dir * a.spd * dt; wrapX(a);
+      if (a.animal) {   // 動物:沿方向 hd 移動;z 為前後深度(往畫面上方 = 遠方),深度方向因透視縮短
+        if (a.hd === undefined) { a.hd = a.dir > 0 ? 0 : Math.PI; a.z = 0; a.face = a.dir; }
+        const ch = Math.cos(a.hd), sh = Math.sin(a.hd);
+        a.x += ch * a.spd * dt; a.z -= sh * a.spd * 0.3 * dt;
+        if (a.z < a.zr[0] || a.z > a.zr[1]) { a.z = Math.min(a.zr[1], Math.max(a.zr[0], a.z)); a.hd = -a.hd; }   // 碰到草地前後邊界就轉向
+        if (Math.abs(ch) > 0.15) a.face = ch > 0 ? 1 : -1;   // 幾乎正對/背對鏡頭時保持原本朝向
+        a.dir = a.face;
+        if (a.x > 880) a.x -= 960; else if (a.x < -80) a.x += 960;
+      } else { a.x += a.dir * a.spd * dt; wrapX(a); }
       if (a.mode === 'dash') a.left -= a.spd * dt;
     }
     for (const a of actors) if (a.follow !== undefined) {   // 小孩跟家長同步:同一時間走、跑、停
@@ -6170,7 +6219,7 @@ init().then(g => {
       r.fl += ((r.jump ? 1 : 0) - r.fl) * Math.min(1, dt * 8);
       actU.set([r.x, r.lift, r.tilt, r.fl], (ri === 0 ? 15 : 19) * 4);
     }
-    actors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.animal ? 0 : a.run], i * 4); });
+    actors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.animal ? (a.z || 0) + 100 * (a.face || a.dir) : a.run], i * 4); });
     xactors.forEach((a, i) => { actU.set([a.x, a.phase, a.amp, a.run], (20 + i) * 4); });
     cars.forEach((c, i) => { actU[(11 + i) * 4] = c.x; });
     stepRocket(dt);
