@@ -1241,7 +1241,8 @@ fn cabinObj(col: vec3f, p: vec2f, t: f32, snowA: f32) -> vec3f {
   return c;
 }
 // driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
-fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
+// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only
+fn cabinDrive(col: vec3f, p: vec2f, t: f32, mode: f32) -> vec3f {
   let sc: f32 = t * 0.010;
   let xs: f32 = (p.x / 600.0) * 2.1 + sc;
   let id0: f32 = floor(xs * 1.8);
@@ -1257,7 +1258,10 @@ fn cabinDrive(col: vec3f, p: vec2f, t: f32) -> vec3f {
     let Pm: vec2f = vec2f(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
     // gravel driveway with a small parking pad beside the cabin
     let dd: f32 = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2f(0.0, -0.2), vec2f(4.2, 1.3), 0.6));
-    c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+    if (mode < 0.5) {
+      c = mix(c, vec3f(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      continue;
+    }
     // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
     let ph: f32 = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
     let goOut: f32 = step(0.35, ph) * (1.0 - step(0.50, ph));
@@ -2372,8 +2376,9 @@ fn snowLayer(p: vec2f, t: f32, scale: f32, speed: f32, rad: f32, seed: f32, dens
       lc = lc * (0.94 + 0.10 * noise2(vec2f((x + t * 0.00476) * 160.0, y * 260.0)));   // forest canopy texture
       lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);   // conifers, meadows, rock outcrops
       col = mix(col, lc, m.x);
+      col = cabinDrive(col, p, t, 0.0);   // cabin driveways: same layer as the road, under its cars
       col = mtnRoad(col, p, t, m.x);   // winding mountain road with cars
-      col = cabinDrive(col, p, t);   // driveways down to the mountain road, cars leaving / coming home
+      col = cabinDrive(col, p, t, 1.0);   // driveways down to the mountain road, cars leaving / coming home
       col = cabinObj(col, p, t, snowA);   // cabins on the ridge, chimney smoke
       cL2 = col;
 
@@ -3682,7 +3687,8 @@ vec3 cabinObj(vec3 col, vec2 p, float t, float snowA) {
 }
 // night: warm light in the cabin windows + a soft glow around them
 // driveways from each mountain cabin down to the winding mountain road; each cabin's car sometimes drives out, later comes home
-vec3 cabinDrive(vec3 col, vec2 p, float t) {
+// mode 0: driveways only (drawn before the mountain road, so road cars pass over them); mode 1: the cabins' cars only
+vec3 cabinDrive(vec3 col, vec2 p, float t, float mode) {
   float sc = t * 0.010;
   float xs = (p.x / 600.0) * 2.1 + sc;
   float id0 = floor(xs * 1.8);
@@ -3698,7 +3704,10 @@ vec3 cabinDrive(vec3 col, vec2 p, float t) {
     vec2 Pm = vec2(b.x + 27.0 * s, P0.y + (P2.y - P0.y) * 0.45);
     // gravel driveway with a small parking pad beside the cabin
     float dd = min(min(sdSeg(p, P0, Pm, 1.15), sdSeg(p, Pm, P2, 1.15)), sdRBox(p, P0 + vec2(0.0, -0.2), vec2(4.2, 1.3), 0.6));
-    c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+    if (mode < 0.5) {
+      c = mix(c, vec3(0.56, 0.53, 0.47) * (0.92 + 0.12 * hash2(floor(p * 1.3))), cov(dd));
+      continue;
+    }
     // the car: parked -> drives down the driveway and away along the mountain road -> gone -> comes back along the road and turns up the driveway
     float ph = fract(t / 36.0 + hash1(id * 2.3 + 0.7));
     float goOut = step(0.35, ph) * (1.0 - step(0.50, ph));
@@ -4843,8 +4852,9 @@ void main() {
       lc = lc * (0.94 + 0.10 * noise2(vec2((x + t * 0.00476) * 160.0, y * 260.0)));
       lc = midDetail(lc, p, t, x * 2.1 + t * 0.010, y, m.y);
       col = mix(col, lc, m.x);
+      col = cabinDrive(col, p, t, 0.0);
       col = mtnRoad(col, p, t, m.x);
-      col = cabinDrive(col, p, t);
+      col = cabinDrive(col, p, t, 1.0);
       col = cabinObj(col, p, t, snowA);
       cL2 = col;
       m = mtn(x, y, 0.605, 0.05, 2.6, 21.0, (t * 0.02), 0.0);
