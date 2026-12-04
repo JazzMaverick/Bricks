@@ -6356,8 +6356,20 @@ async function setupGL(g) {
 }
 
 async function initWebGL(canvas) {
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
-  if (!gl) throw new Error('WebGL 2 is not available' + (lsGet(FULLTRY_K) || lsGet(NOFULL_K) ? ' (the browser probably blocked WebGL after the earlier crashes: close the browser completely and open it again)' : ''));
+  let why = '';
+  const onErr = e => { why = e.statusMessage || why; };
+  canvas.addEventListener('webglcontextcreationerror', onErr);
+  let gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!gl) {   // log why, then try once more with default settings
+    LOG('WebGL 2: getContext failed' + (why ? ': ' + why : ' (no reason given)'));
+    gl = canvas.getContext('webgl2');
+    if (gl) LOG('WebGL 2: works with default settings');
+  }
+  canvas.removeEventListener('webglcontextcreationerror', onErr);
+  if (!gl) {
+    try { const c1 = document.createElement('canvas'); const g1 = c1.getContext('webgl'); LOG('WebGL 1 on this browser: ' + (g1 ? 'available' : 'also blocked')); } catch (e) {}
+  }
+  if (!gl) throw new Error('WebGL 2 is not available' + (why ? ' [' + why + ']' : '') + (lsGet(FULLTRY_K) || lsGet(NOFULL_K) ? ' (the browser probably blocked WebGL after the earlier crashes: close the browser completely and open it again)' : ''));
   { const di = gl.getExtension('WEBGL_debug_renderer_info'); LOG('WebGL 2: context ok, GPU ' + (di ? gl.getParameter(di.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))); }
   const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(120), MAX: MAXI, FLOATS, lost: false, frameN: 0 };
   await setupGL(g);
