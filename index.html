@@ -6231,7 +6231,10 @@ async function loadSplitGL(g) {
 }
 async function loadFullGL(g) {
   const gl = g.gl, gen = g.gen;
-  const forced = SCENE_PREF !== 'auto';
+  // a level chosen in Settings that already crashed on this device is not tried again (repeated crashes make the browser
+  // block WebGL completely): fall back to the automatic order instead. Choosing it again in Settings allows one more try.
+  let forced = SCENE_PREF !== 'auto';
+  if (forced && SCENE_PREF !== 'lite' && lsGet(NO_K(SCENE_PREF))) { LOG('WebGL 2: ' + SCENE_PREF + ' scenery (chosen in Settings) crashed on this device before, using the automatic choice'); forced = false; }
   const lvl = forced ? (SCENE_PREF === 'lite' ? '' : SCENE_PREF) : !lsGet(NOFULL_K) ? 'full' : !lsGet(NOSPLIT_K) ? 'split' : !lsGet(NOMED_K) ? 'med' : '';
   if (forced && !lvl) { LOG('WebGL 2: Simple scenery chosen in Settings'); sceneTag(false); return; }
   if (!lvl) { LOG('WebGL 2: full, split and medium scenery all crashed on this device before, keeping the simple background (?full / ?med to try again)'); sceneTag(false); return; }
@@ -6354,7 +6357,7 @@ async function setupGL(g) {
 
 async function initWebGL(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
-  if (!gl) throw new Error('WebGL 2 is not available');
+  if (!gl) throw new Error('WebGL 2 is not available' + (lsGet(FULLTRY_K) || lsGet(NOFULL_K) ? ' (the browser probably blocked WebGL after the earlier crashes: close the browser completely and open it again)' : ''));
   { const di = gl.getExtension('WEBGL_debug_renderer_info'); LOG('WebGL 2: context ok, GPU ' + (di ? gl.getParameter(di.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))); }
   const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(120), MAX: MAXI, FLOATS, lost: false, frameN: 0 };
   await setupGL(g);
@@ -6841,6 +6844,7 @@ init().then(g => {
       const v = SV[+b.dataset.v]; b.blur();
       if (v === SCENE_PREF) return;
       try { localStorage.setItem('breakout-scenery', v); } catch (e) {}
+      if (v !== 'auto' && v !== 'lite') lsSet(NO_K(v), null);   // picking a level on purpose allows one more try of it
       const u = new URL(location.href); ['scene', 'full', 'med'].forEach(k => u.searchParams.delete(k));
       location.replace(u);
     });
