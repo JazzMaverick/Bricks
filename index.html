@@ -198,7 +198,7 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
       <div class="grp" id="gq" style="--n:3"><span>Quality</span><button class="b3 on" type="button" data-v="0" title="背景全解析度、每幀重畫(預設)">High</button><button class="b3" type="button" data-v="1" title="背景半解析度後放大">Medium</button><button class="b3" type="button" data-v="2" title="背景半解析度、每 2 幀重畫,並省略部分細節">Low</button></div>
       <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
       <div class="grp" id="grd" style="--n:3"><span>Renderer</span><button class="b3 on" type="button" data-v="0" title="先用 WebGPU 並自動檢查,破圖就改用 WebGL(預設)">Auto</button><button class="b3" type="button" data-v="1" title="一律用 WebGPU(會重新載入)">WebGPU</button><button class="b3" type="button" data-v="2" title="一律用 WebGL(會重新載入)">WebGL</button></div>
-      <div class="grp" id="gsc" style="--n:4"><span>Scenery</span><button class="b3 on" type="button" data-v="0" title="自動:先用完整背景,這台裝置跑不動就改中等、再改簡易(預設)">Auto</button><button class="b3" type="button" data-v="1" title="完整背景(會重新載入)">Full</button><button class="b3" type="button" data-v="2" title="中等背景:去掉動物、車、人、火箭、看板、飛鳥、夜燈,適合車機(用 WebGL,會重新載入)">Medium</button><button class="b3" type="button" data-v="3" title="簡易背景:只有天空、山形和草地(用 WebGL,會重新載入)">Simple</button></div>
+      <div class="grp" id="gsc" style="--n:5"><span>Scenery</span><button class="b3 on" type="button" data-v="0" title="自動:先用完整背景,這台裝置跑不動就改中等、再改簡易(預設)">Auto</button><button class="b3" type="button" data-v="1" title="完整背景(會重新載入)">Full</button><button class="b3" type="button" data-v="4" title="完整背景分三段畫(給一次編譯不了完整背景的車機,用 WebGL,會重新載入)">Split</button><button class="b3" type="button" data-v="2" title="中等背景:去掉動物、車、人、火箭、看板、飛鳥、夜燈,適合車機(用 WebGL,會重新載入)">Medium</button><button class="b3" type="button" data-v="3" title="簡易背景:只有天空、山形和草地(用 WebGL,會重新載入)">Simple</button></div>
       <div class="btm"><button id="close" class="b3 primary wide" type="button">Resume</button><button id="restart" class="b3 warn wide" type="button" title="回到開場畫面,從第 1 關重新開始">Restart</button></div>
       <p class="cred" id="rend">Renderer: …</p>
     </div>
@@ -5970,7 +5970,7 @@ const REND_PREF = QS.get('renderer') || (() => { try { return localStorage.getIt
 const GPU_BAD = (() => { try { return REND_PREF === 'auto' && localStorage.getItem('breakout-webgpu-bad') === '1'; } catch (e) { return false; } })();   // this device failed the WebGPU self-test before
 // Settings > Scenery: auto / full / med / lite. Medium and Simple only exist in the WebGL shader, so they use WebGL.
 const SCENE_PREF = QS.get('scene') || (() => { try { return localStorage.getItem('breakout-scenery') || 'auto'; } catch (e) { return 'auto'; } })();
-const FORCE_GL = QS.has('gl') || REND_PREF === 'webgl' || GPU_BAD || SCENE_PREF === 'med' || SCENE_PREF === 'lite';   // WebGPU first on every device; WebGL 2 only if WebGPU fails (or ?gl)
+const FORCE_GL = QS.has('gl') || REND_PREF === 'webgl' || GPU_BAD || SCENE_PREF === 'med' || SCENE_PREF === 'lite' || SCENE_PREF === 'split';   // WebGPU first on every device; WebGL 2 only if WebGPU fails (or ?gl)
 let canvasClaimed = false;   // a canvas keeps the first context type it was given, so after a failed WebGPU attempt WebGL needs a clean one
 
 async function initWebGPU(canvas) {
@@ -6163,12 +6163,13 @@ function glUse(g, prog) {
 // devices whose GPU driver cannot build the full scenery shader (it fails or even loses the whole WebGL context, e.g. some car
 // browsers): remember it and keep the simple background from then on. ?full tries the full shader again.
 // Fallback order: full scenery -> medium (car browsers: no animals / cars / people / rocket / billboard / lawn / night lights) -> simple.
-const NOFULL_K = 'breakout-gl-nofull', NOMED_K = 'breakout-gl-nomed', FULLTRY_K = 'breakout-gl-fulltry';
+const NOFULL_K = 'breakout-gl-nofull', NOSPLIT_K = 'breakout-gl-nosplit', NOMED_K = 'breakout-gl-nomed', FULLTRY_K = 'breakout-gl-fulltry';
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
-if (QS.has('full')) { lsSet(NOFULL_K, null); lsSet(NOMED_K, null); lsSet(FULLTRY_K, null); }
+if (QS.has('full')) { lsSet(NOFULL_K, null); lsSet(NOSPLIT_K, null); lsSet(NOMED_K, null); lsSet(FULLTRY_K, null); }
 if (QS.has('med')) { lsSet(NOFULL_K, '1'); lsSet(NOMED_K, null); lsSet(FULLTRY_K, null); }   // ?med: try the medium background on this device
-{ const tr = lsGet(FULLTRY_K); if (tr) { lsSet(tr === 'med' ? NOMED_K : NOFULL_K, '1'); lsSet(FULLTRY_K, null); } }   // the page died while building that shader last time
+const NO_K = l => l === 'med' ? NOMED_K : l === 'split' ? NOSPLIT_K : NOFULL_K;
+{ const tr = lsGet(FULLTRY_K); if (tr) { lsSet(NO_K(tr), '1'); lsSet(FULLTRY_K, null); } }   // the page died while building that shader last time
 // medium background: the full kind 4 block with the heavy pieces taken out (fewer inlined calls for weak GPU drivers)
 function medFS(src) {
   const a = src.indexOf('  if ((kind == 4)) {'), b = src.indexOf('  if ((kind == 6)) {');
@@ -6188,20 +6189,74 @@ function medFS(src) {
        .replace(/vec3 nB = billLights\(p, t\) .*;/, 'vec3 nB = vec3(0.0);');
   return src.slice(0, a) + k + src.slice(b);
 }
+// Split background (car browsers): the full kind 4 block cut into 3 programs drawn one after another into off-screen targets.
+//   A: sky, far / middle / near ranges, railway  -> 4 targets: colour, skyC, cL2(+flag), cTr(+flag)
+//   B: tree rows, animals, campfire, billboard, road + cars  -> colour, cBB(+flag)
+//   C: sidewalk, people, lawn, rocket, birds, weather, night lights  -> final background colour
+// Colours are stored as colour / 2 in RGBA8 (room for values up to 2); alpha flags "this marker colour was set".
+function splitFS(src, part) {
+  const m = src.indexOf('void main() {'), mk = src.indexOf('  if (((kind % 10) == 0)) {', m);
+  const a = src.indexOf('  if ((kind == 4)) {', mk), b = src.indexOf('  if ((kind == 6)) {', a);
+  const blk = src.slice(a, b);
+  const iCol = blk.indexOf('    vec3 col = mix(vec3(0.14, 0.38, 0.78)');
+  const iB = blk.indexOf('    col = treeRow(col, p, 383.0'), iC = blk.indexOf('    if (((p.y > 487.0) && (p.y < 509.0))) {');
+  if (m < 0 || mk < 0 || a < 0 || b < 0 || iCol < 0 || iB < 0 || iC < 0) throw new Error('split: marker not found');
+  const head = src.slice(0, m)
+    .replace('out vec4 fragColor;', 'layout(location = 0) out vec4 fragColor;\nlayout(location = 1) out vec4 o1;\nlayout(location = 2) out vec4 o2;\nlayout(location = 3) out vec4 o3;\nuniform sampler2D uIn0, uIn1, uIn2, uIn3, uIn4;\n' +
+      'vec3 decC(vec4 v) { return v.a > 0.5 ? v.rgb * 2.0 : vec3(-1.0); }\nvec4 encC(vec3 c) { return c.x < -0.5 ? vec4(0.0) : vec4(clamp(c * 0.5, 0.0, 1.0), 1.0); }');
+  const pro = src.slice(m, mk);
+  const decl = blk.slice(0, iCol) + '    vec4 cel = uU[29];\n    ivec2 ic = ivec2(gl_FragCoord.xy);\n';
+  let body;
+  if (part === 'A') body = blk.slice(0, iB) + '    fragColor = vec4(clamp(col * 0.5, 0.0, 1.0), 1.0); o1 = encC(skyC); o2 = encC(cL2); o3 = encC(cTr);\n    return;\n  }\n';
+  else if (part === 'B') body = decl + '    vec3 col = texelFetch(uIn0, ic, 0).rgb * 2.0;\n    vec3 cBB = vec3(-1.0);\n' + blk.slice(iB, iC) +
+    '    fragColor = vec4(clamp(col * 0.5, 0.0, 1.0), 1.0); o1 = encC(cBB);\n    return;\n  }\n';
+  else body = decl + '    vec3 col = texelFetch(uIn0, ic, 0).rgb * 2.0;\n    vec3 cBB = decC(texelFetch(uIn1, ic, 0));\n    vec3 skyC = texelFetch(uIn2, ic, 0).rgb * 2.0;\n' +
+    '    vec3 cL2 = decC(texelFetch(uIn3, ic, 0));\n    vec3 cTr = decC(texelFetch(uIn4, ic, 0));\n' + blk.slice(iC);
+  return head + pro + body + '  fragColor = vec4(0.0);\n}\n';
+}
+async function loadSplitGL(g) {
+  const gl = g.gl, gen = g.gen, S = {};
+  for (const k of ['A', 'B', 'C']) {
+    LOG('WebGL 2: compiling split scenery part ' + k + ' of 3');
+    const P = glProg(gl, splitFS(GLSL_FS, k));
+    await glReady(gl, P);
+    if (g.gen !== gen || gl.isContextLost()) return false;
+    gl.useProgram(P.prog);
+    ['uBg', 'uAd', 'uSlow', 'uIn0', 'uIn1', 'uIn2', 'uIn3', 'uIn4'].forEach((n, i) => gl.uniform1i(gl.getUniformLocation(P.prog, n), i));
+    S[k] = { prog: P.prog, uloc: gl.getUniformLocation(P.prog, 'uU') };
+  }
+  gl.useProgram(g.prog);
+  g.split = S; g.full = true;
+  return true;
+}
 async function loadFullGL(g) {
   const gl = g.gl, gen = g.gen;
   const forced = SCENE_PREF !== 'auto';
-  const lvl = forced ? (SCENE_PREF === 'lite' ? '' : SCENE_PREF) : !lsGet(NOFULL_K) ? 'full' : !lsGet(NOMED_K) ? 'med' : '';
+  const lvl = forced ? (SCENE_PREF === 'lite' ? '' : SCENE_PREF) : !lsGet(NOFULL_K) ? 'full' : !lsGet(NOSPLIT_K) ? 'split' : !lsGet(NOMED_K) ? 'med' : '';
   if (forced && !lvl) { LOG('WebGL 2: Simple scenery chosen in Settings'); sceneTag(false); return; }
-  if (!lvl) { LOG('WebGL 2: full and medium scenery both crashed on this device before, keeping the simple background (?full / ?med to try again)'); sceneTag(false); return; }
+  if (!lvl) { LOG('WebGL 2: full, split and medium scenery all crashed on this device before, keeping the simple background (?full / ?med to try again)'); sceneTag(false); return; }
   g.tryLvl = lvl;
   lsSet(FULLTRY_K, lvl);
+  if (lvl === 'split') {
+    let ok = false;
+    try { ok = await loadSplitGL(g); } catch (e) { LOG('WebGL 2: split shader FAILED: ' + e.message.slice(0, 300)); }
+    if (!ok) {
+      lsSet(FULLTRY_K, null);
+      if (gl.isContextLost() || g.gen !== gen) return;
+      lsSet(NOSPLIT_K, '1');
+      if (!forced) return loadFullGL(g);
+      sceneTag(false); return;
+    }
+    lsSet(FULLTRY_K, null); g.tryLvl = '';
+    LOG('WebGL 2: split scenery in use (3 passes)');
+    sceneTag(false); return;
+  }
   LOG(lvl === 'full' ? 'WebGL 2: compiling full scenery shader (slow on some devices)' : forced ? 'WebGL 2: compiling MEDIUM scenery shader (chosen in Settings)' : 'WebGL 2: full scenery crashed here before, compiling MEDIUM scenery shader (?full to try full again)');
   const P = glProg(gl, lvl === 'full' ? GLSL_FS : medFS(GLSL_FS));
   try { await glReady(gl, P); } catch (e) {
-    lsSet(lvl === 'full' ? NOFULL_K : NOMED_K, '1'); lsSet(FULLTRY_K, null);
+    lsSet(NO_K(lvl), '1'); lsSet(FULLTRY_K, null);
     LOG('WebGL 2: ' + lvl + ' shader FAILED: ' + e.message.slice(0, 300));
-    if (lvl === 'full' && !forced && !gl.isContextLost()) { gl.deleteProgram(P.prog); return loadFullGL(g); }   // try the medium one right away
+    if (lvl === 'full' && !forced && !gl.isContextLost()) { gl.deleteProgram(P.prog); return loadFullGL(g); }   // try the split / medium one right away
     sceneTag(false); return;
   }
   LOG('WebGL 2: ' + lvl + ' shader compiled, warming up');
@@ -6273,7 +6328,7 @@ async function setupGL(g) {
   gl.useProgram(L.prog);
   gl.uniform1i(gl.getUniformLocation(L.prog, 'uAd'), 1);
   gl.uniform1i(gl.getUniformLocation(L.prog, 'uSlow'), 2);
-  g.full = false; g.slowTex = null;
+  g.full = false; g.slowTex = null; g.split = null; g.spA = null;
   sceneTag(true);
   if (!QS.has('lite')) setTimeout(() => loadFullGL(g), 0);   // ?lite = keep the simple background (for testing)
   g.bgTex = null; g.bgFb = null; g.bgW = 0; g.bgH = 0;   // low-resolution background target, (re)made on demand
@@ -6305,7 +6360,7 @@ async function initWebGL(canvas) {
   await setupGL(g);
   canvas.addEventListener('webglcontextlost', e => {
     e.preventDefault(); g.lost = true; LOG('WebGL 2: context LOST');
-    if (!g.full && g.tryLvl) { lsSet(g.tryLvl === 'med' ? NOMED_K : NOFULL_K, '1'); lsSet(FULLTRY_K, null); }   // lost while that shader was being built: do not try it again
+    if (!g.full && g.tryLvl) { lsSet(NO_K(g.tryLvl), '1'); lsSet(FULLTRY_K, null); }   // lost while that shader was being built: do not try it again
     // if the browser does not give the context back soon, reload once (the reload keeps the simple background)
     setTimeout(() => {
       if (!g.lost) return;
@@ -6367,8 +6422,45 @@ async function init() {
 const SLOW_N = 10, SLOW_Y0 = 0.0, SLOW_Y1 = 0.64;
 // the slow layer only switches on once the measured frame rate stays under 30 FPS (fpsTick); ?slow forces it on, ?noslow off
 let slowAuto = QS.has('slow');
+// split background: part A and B into their own multi-target buffers, then part C into the background target (bound by the caller)
+function splitBg(g, gl, w, h, fresh) {
+  const SP = g.split;
+  const mk = n => {
+    const fb = gl.createFramebuffer(), tex = [];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    for (let i = 0; i < n; i++) {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      tex.push(t);
+    }
+    gl.drawBuffers(tex.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    return { fb, tex };
+  };
+  const target = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  if (!g.spA || g.spW !== w || g.spH !== h) {
+    for (const o of [g.spA, g.spB]) if (o) { gl.deleteFramebuffer(o.fb); o.tex.forEach(t => gl.deleteTexture(t)); }
+    g.spA = mk(4); g.spB = mk(2); g.spW = w; g.spH = h;
+  }
+  const units = list => { for (let i = 0; i < 5; i++) { gl.activeTexture(gl.TEXTURE3 + i); gl.bindTexture(gl.TEXTURE_2D, list[i] || null); } gl.activeTexture(gl.TEXTURE0); };
+  gl.disable(gl.BLEND);
+  units([]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.spA.fb); gl.useProgram(SP.A.prog); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+  units([g.spA.tex[0]]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.spB.fb); gl.useProgram(SP.B.prog); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+  units([g.spB.tex[0], g.spB.tex[1], g.spA.tex[1], g.spA.tex[2], g.spA.tex[3]]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.useProgram(SP.C.prog); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+  units([]);
+  gl.useProgram(g.prog);
+  gl.enable(gl.BLEND);
+}
 function render(g, rects, uni, q = { scale: 1, every: 1 }) {
-  const lowBg = q.scale < 0.999 && rects.length && rects[0].kind === 4;
+  const lowBg = (q.scale < 0.999 || !!g.split) && rects.length && rects[0].kind === 4;   // the split background is always drawn off-screen
   const all = lowBg ? [rects[0], { ...rects[0], kind: 8 }, ...rects.slice(1)] : rects.slice();
   const slow = slowAuto && rects.length && rects[0].kind === 4 && !QS.has('noslow') && (g.api === 'webgl' ? g.full : !!g.pipeNB);
   if (!slowAuto) g.slowW = -1;   // slow layer off (e.g. after Restart): rebuild it from scratch when it comes back on
@@ -6391,6 +6483,8 @@ function render(g, rects, uni, q = { scale: 1, every: 1 }) {
     gl.bindBuffer(gl.ARRAY_BUFFER, g.vbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, g.data, 0, n * g.FLOATS);
     g.uarr.set(uni.length > g.uarr.length ? uni.slice(0, g.uarr.length) : uni);
+    const SP = g.split;
+    if (SP) { for (const k of ['A', 'B', 'C']) { gl.useProgram(SP[k].prog); gl.uniform4fv(SP[k].uloc, g.uarr); } gl.useProgram(g.prog); }
     gl.uniform4fv(g.uloc, g.uarr);
     const attrs = off => { for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, g.FLOATS * 4, i * 16 + off); };
     let first = 0;
@@ -6422,7 +6516,9 @@ function render(g, rects, uni, q = { scale: 1, every: 1 }) {
       const y0 = r0 + Math.floor((r1 - r0) * k / nb), y1 = r0 + Math.floor((r1 - r0) * (k + 1) / nb);
       gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, tw, y1 - y0);
       attrs(si * g.FLOATS * 4);
+      if (SP) gl.useProgram(SP.A.prog);   // the slow layer code lives in part A
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+      if (SP) gl.useProgram(g.prog);
       gl.disable(gl.SCISSOR_TEST);
       gl.enable(gl.BLEND);
       gl.bindTexture(gl.TEXTURE_2D, g.slowTex);
@@ -6456,7 +6552,8 @@ function render(g, rects, uni, q = { scale: 1, every: 1 }) {
           const k = g.frameN % q.every, y0 = Math.floor(bh * k / q.every), y1 = Math.floor(bh * (k + 1) / q.every);
           gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, bw, y1 - y0);
         }
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
+        if (SP) splitBg(g, gl, bw, bh, fresh);
+        else gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
         if (band) gl.disable(gl.SCISSOR_TEST);
       }
       first = 1;
@@ -6737,8 +6834,8 @@ init().then(g => {
     });
   }
   { // Settings > Scenery: saves the choice and reloads
-    const SV = ['auto', 'full', 'med', 'lite'];
-    mark('gsc', Math.max(0, SV.indexOf(SCENE_PREF)));
+    const SV = ['auto', 'full', 'med', 'lite', 'split'];
+    { const v = Math.max(0, SV.indexOf(SCENE_PREF)); document.querySelectorAll('#gsc button').forEach(b => b.classList.toggle('on', +b.dataset.v === v)); }
     document.getElementById('gsc').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       const v = SV[+b.dataset.v]; b.blur();
