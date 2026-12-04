@@ -198,6 +198,7 @@ canvas{touch-action:none;width:100%;aspect-ratio:4/3;background:#0a0a0a;border:1
       <div class="grp" id="gq" style="--n:3"><span>Quality</span><button class="b3 on" type="button" data-v="0" title="背景全解析度、每幀重畫(預設)">High</button><button class="b3" type="button" data-v="1" title="背景半解析度後放大">Medium</button><button class="b3" type="button" data-v="2" title="背景半解析度、每 2 幀重畫,並省略部分細節">Low</button></div>
       <div class="grp" id="gbk" style="--n:4"><span>Bricks</span><button class="b3 on" type="button" data-v="0.2" title="7×6 = 42 bricks">7×6</button><button class="b3" type="button" data-v="1" title="15×12 = 180 bricks">1x</button><button class="b3" type="button" data-v="5" title="900 bricks">5x</button><button class="b3" type="button" data-v="10" title="1800 bricks">10x</button></div>
       <div class="grp" id="grd" style="--n:3"><span>Renderer</span><button class="b3 on" type="button" data-v="0" title="先用 WebGPU 並自動檢查,破圖就改用 WebGL(預設)">Auto</button><button class="b3" type="button" data-v="1" title="一律用 WebGPU(會重新載入)">WebGPU</button><button class="b3" type="button" data-v="2" title="一律用 WebGL(會重新載入)">WebGL</button></div>
+      <div class="grp" id="gsc" style="--n:4"><span>Scenery</span><button class="b3 on" type="button" data-v="0" title="自動:先用完整背景,這台裝置跑不動就改中等、再改簡易(預設)">Auto</button><button class="b3" type="button" data-v="1" title="完整背景(會重新載入)">Full</button><button class="b3" type="button" data-v="2" title="中等背景:去掉動物、車、人、火箭、看板、飛鳥、夜燈,適合車機(用 WebGL,會重新載入)">Medium</button><button class="b3" type="button" data-v="3" title="簡易背景:只有天空、山形和草地(用 WebGL,會重新載入)">Simple</button></div>
       <div class="btm"><button id="close" class="b3 primary wide" type="button">Resume</button><button id="restart" class="b3 warn wide" type="button" title="回到開場畫面,從第 1 關重新開始">Restart</button></div>
       <p class="cred" id="rend">Renderer: …</p>
     </div>
@@ -5967,7 +5968,9 @@ const IS_MOBILE = (navigator.userAgentData && navigator.userAgentData.mobile) ||
 // renderer preference from Settings > Renderer: auto (WebGPU + self-test, WebGL if it fails) / webgpu / webgl; ?renderer= overrides
 const REND_PREF = QS.get('renderer') || (() => { try { return localStorage.getItem('breakout-renderer') || 'auto'; } catch (e) { return 'auto'; } })();
 const GPU_BAD = (() => { try { return REND_PREF === 'auto' && localStorage.getItem('breakout-webgpu-bad') === '1'; } catch (e) { return false; } })();   // this device failed the WebGPU self-test before
-const FORCE_GL = QS.has('gl') || REND_PREF === 'webgl' || GPU_BAD;   // WebGPU first on every device; WebGL 2 only if WebGPU fails (or ?gl)
+// Settings > Scenery: auto / full / med / lite. Medium and Simple only exist in the WebGL shader, so they use WebGL.
+const SCENE_PREF = QS.get('scene') || (() => { try { return localStorage.getItem('breakout-scenery') || 'auto'; } catch (e) { return 'auto'; } })();
+const FORCE_GL = QS.has('gl') || REND_PREF === 'webgl' || GPU_BAD || SCENE_PREF === 'med' || SCENE_PREF === 'lite';   // WebGPU first on every device; WebGL 2 only if WebGPU fails (or ?gl)
 let canvasClaimed = false;   // a canvas keeps the first context type it was given, so after a failed WebGPU attempt WebGL needs a clean one
 
 async function initWebGPU(canvas) {
@@ -6157,12 +6160,51 @@ function glUse(g, prog) {
   gl.uniform1i(gl.getUniformLocation(prog, 'uAd'), 1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uSlow'), 2);
 }
+// devices whose GPU driver cannot build the full scenery shader (it fails or even loses the whole WebGL context, e.g. some car
+// browsers): remember it and keep the simple background from then on. ?full tries the full shader again.
+// Fallback order: full scenery -> medium (car browsers: no animals / cars / people / rocket / billboard / lawn / night lights) -> simple.
+const NOFULL_K = 'breakout-gl-nofull', NOMED_K = 'breakout-gl-nomed', FULLTRY_K = 'breakout-gl-fulltry';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+if (QS.has('full')) { lsSet(NOFULL_K, null); lsSet(NOMED_K, null); lsSet(FULLTRY_K, null); }
+if (QS.has('med')) { lsSet(NOFULL_K, '1'); lsSet(NOMED_K, null); lsSet(FULLTRY_K, null); }   // ?med: try the medium background on this device
+{ const tr = lsGet(FULLTRY_K); if (tr) { lsSet(tr === 'med' ? NOMED_K : NOFULL_K, '1'); lsSet(FULLTRY_K, null); } }   // the page died while building that shader last time
+// medium background: the full kind 4 block with the heavy pieces taken out (fewer inlined calls for weak GPU drivers)
+function medFS(src) {
+  const a = src.indexOf('  if ((kind == 4)) {'), b = src.indexOf('  if ((kind == 6)) {');
+  if (a < 0 || b < a) return src;
+  let k = src.slice(a, b);
+  const cut = (from, to) => { const i = k.indexOf(from); if (i < 0) return; const j = k.indexOf(to, i); if (j < 0) return; k = k.slice(0, i) + k.slice(j); };
+  const drop = re => { k = k.replace(re, ''); };
+  cut('    for (int i = 0; i < 8 + int(min(uU[0].z, 0.0)); i++) {   // 5 cows', '    col = cz.xyz;');   // pasture animals + dog
+  drop(/^    col = campfire\(.*\n/m);
+  drop(/^    col = billboard\(.*\n/m);
+  cut('    for (int k = 0; k < 6 + int(min(uU[0].z, 0.0)); k++) {', '    if (((p.y > 487.0) && (p.y < 509.0))) {');   // road cars
+  drop(/^    col = (person|skaterObj|bikerObj|padBack|rocketObj|padFront|padSmoke|lawnScene|skyBirds)\(.*\n/mg);
+  drop(/^    \{ vec4 aa = uU\[12\];.*\n/m);   // lawn dog
+  k = k.replace(/vec4 nL = nightLights\(p, t\);/, 'vec4 nL = vec4(0.0);')
+       .replace(/vec4 cpL = campLights\(p, t, nt\);/, 'vec4 cpL = vec4(0.0);')
+       .replace(/vec3 nE = nL\.xyz \+ \(mtnLights.*;/, 'vec3 nE = vec3(0.0);')
+       .replace(/vec3 nB = billLights\(p, t\) .*;/, 'vec3 nB = vec3(0.0);');
+  return src.slice(0, a) + k + src.slice(b);
+}
 async function loadFullGL(g) {
   const gl = g.gl, gen = g.gen;
-  LOG('WebGL 2: compiling full scenery shader (slow on some devices)');
-  const P = glProg(gl, GLSL_FS);
-  try { await glReady(gl, P); } catch (e) { LOG('WebGL 2: full shader FAILED, keeping simple background: ' + e.message.slice(0, 300)); console.warn(e.message + ' (keeping the simple background)'); sceneTag(false); return; }
-  LOG('WebGL 2: full shader compiled, warming up');
+  const forced = SCENE_PREF !== 'auto';
+  const lvl = forced ? (SCENE_PREF === 'lite' ? '' : SCENE_PREF) : !lsGet(NOFULL_K) ? 'full' : !lsGet(NOMED_K) ? 'med' : '';
+  if (forced && !lvl) { LOG('WebGL 2: Simple scenery chosen in Settings'); sceneTag(false); return; }
+  if (!lvl) { LOG('WebGL 2: full and medium scenery both crashed on this device before, keeping the simple background (?full / ?med to try again)'); sceneTag(false); return; }
+  g.tryLvl = lvl;
+  lsSet(FULLTRY_K, lvl);
+  LOG(lvl === 'full' ? 'WebGL 2: compiling full scenery shader (slow on some devices)' : forced ? 'WebGL 2: compiling MEDIUM scenery shader (chosen in Settings)' : 'WebGL 2: full scenery crashed here before, compiling MEDIUM scenery shader (?full to try full again)');
+  const P = glProg(gl, lvl === 'full' ? GLSL_FS : medFS(GLSL_FS));
+  try { await glReady(gl, P); } catch (e) {
+    lsSet(lvl === 'full' ? NOFULL_K : NOMED_K, '1'); lsSet(FULLTRY_K, null);
+    LOG('WebGL 2: ' + lvl + ' shader FAILED: ' + e.message.slice(0, 300));
+    if (lvl === 'full' && !forced && !gl.isContextLost()) { gl.deleteProgram(P.prog); return loadFullGL(g); }   // try the medium one right away
+    sceneTag(false); return;
+  }
+  LOG('WebGL 2: ' + lvl + ' shader compiled, warming up');
   if (g.gen !== gen || gl.isContextLost()) return;
   // warm up: draw the background once with the full shader into a tiny off-screen target, then wait (without blocking) for the GPU
   while (g.frameN < 3 && !gl.isContextLost()) await new Promise(r => setTimeout(r, 50));   // the first frames have put the background quad in the buffer
@@ -6193,7 +6235,9 @@ async function loadFullGL(g) {
   const old = g.prog;
   glUse(g, P.prog);
   g.full = true;
-  LOG('WebGL 2: full scenery in use');   // the slow layer (kind 9) needs the full shader
+  lsSet(FULLTRY_K, null);
+  g.tryLvl = '';
+  LOG('WebGL 2: ' + lvl + ' scenery in use');   // the slow layer (kind 9) needs the full shader
   if (old && old !== P.prog) gl.deleteProgram(old);
   sceneTag(false);
 }
@@ -6259,7 +6303,15 @@ async function initWebGL(canvas) {
   { const di = gl.getExtension('WEBGL_debug_renderer_info'); LOG('WebGL 2: context ok, GPU ' + (di ? gl.getParameter(di.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))); }
   const g = { api: 'webgl', gl, canvas, data: new Float32Array(MAXI * FLOATS), uarr: new Float32Array(120), MAX: MAXI, FLOATS, lost: false, frameN: 0 };
   await setupGL(g);
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); g.lost = true; LOG('WebGL 2: context LOST'); setStatus('WebGL context lost - waiting for the browser to restore it…', 'err'); });
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); g.lost = true; LOG('WebGL 2: context LOST');
+    if (!g.full && g.tryLvl) { lsSet(g.tryLvl === 'med' ? NOMED_K : NOFULL_K, '1'); lsSet(FULLTRY_K, null); }   // lost while that shader was being built: do not try it again
+    // if the browser does not give the context back soon, reload once (the reload keeps the simple background)
+    setTimeout(() => {
+      if (!g.lost) return;
+      let done = true; try { const n = +(sessionStorage.getItem('breakout-gl-reloaded') || 0); done = n >= 2; sessionStorage.setItem('breakout-gl-reloaded', n + 1); } catch (e2) {}
+      if (!done) { LOG('WebGL 2: context not restored, reloading with a lighter background'); location.reload(); }
+    }, 2500); setStatus('WebGL context lost - waiting for the browser to restore it…', 'err'); });
   canvas.addEventListener('webglcontextrestored', () => {
     setupGL(g).then(() => { g.lost = false; }, e => setStatus(e.message, 'err'));
   });
@@ -6270,7 +6322,7 @@ async function initWebGL(canvas) {
 // settings panel: which graphics API is drawing the game
 function showRend(name) { const el = document.getElementById('rend'); if (el) el.textContent = 'Renderer: ' + name; }
 async function init() {
-  LOG('init: start (renderer pref ' + REND_PREF + (FORCE_GL ? ', WebGL forced' : '') + ')');
+  LOG('init: start (renderer pref ' + REND_PREF + ', scenery ' + SCENE_PREF + (FORCE_GL ? ', WebGL forced' : '') + ')');
   ldStart();
   let canvas = document.getElementById('c');
   let why = '';
@@ -6681,6 +6733,18 @@ init().then(g => {
       if (v === REND_PREF) return;
       try { localStorage.setItem('breakout-renderer', v); if (v === 'auto') localStorage.removeItem('breakout-webgpu-bad'); } catch (e) {}
       const u = new URL(location.href); u.searchParams.delete('renderer'); u.searchParams.delete('gl');
+      location.replace(u);
+    });
+  }
+  { // Settings > Scenery: saves the choice and reloads
+    const SV = ['auto', 'full', 'med', 'lite'];
+    mark('gsc', Math.max(0, SV.indexOf(SCENE_PREF)));
+    document.getElementById('gsc').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const v = SV[+b.dataset.v]; b.blur();
+      if (v === SCENE_PREF) return;
+      try { localStorage.setItem('breakout-scenery', v); } catch (e) {}
+      const u = new URL(location.href); ['scene', 'full', 'med'].forEach(k => u.searchParams.delete(k));
       location.replace(u);
     });
   }
