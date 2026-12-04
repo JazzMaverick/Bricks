@@ -1,6 +1,8 @@
 # 打磚塊 · 3D 光影版:詳細說明
 # https://ashvale.wagor928.workers.dev/
 
+# https://ashvale.wagor928.workers.dev/?gl=1
+
 單一 HTML 檔(`breakout.html`),使用 **WebGPU** 繪圖,不依賴任何外部函式庫。需要支援 WebGPU 的瀏覽器(最新版 Chrome / Edge / Safari)。
 
 ---
