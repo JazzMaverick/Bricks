@@ -7230,6 +7230,14 @@ init().then(g => {
     if (pendingBalls > 1) { const n = pendingBalls; pendingBalls = 0; splitBalls(n); }
   };
   addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'ArrowUp') { launch(); e.preventDefault(); } });
+  // 擊球亂數:每次反彈把方向隨機轉一點(速度不變),並保持最少 25% 的垂直速度,避免球一直走同一條軌跡或水平來回
+  const jitter = (bl, amt) => {
+    const sp = Math.hypot(bl.vx, bl.vy) || 1;
+    let a = Math.atan2(bl.vy, bl.vx) + (Math.random() - 0.5) * 2 * amt;
+    let vx = sp * Math.cos(a), vy = sp * Math.sin(a);
+    if (Math.abs(vy) < 0.25 * sp) { vy = Math.sign(bl.vy || -1) * 0.25 * sp; vx = Math.sign(vx || 1) * Math.sqrt(sp * sp - vy * vy); }
+    bl.vx = vx; bl.vy = vy;
+  };
   const stepBall = (bl, h) => {
     if (!balls.includes(bl)) return;
     if (bl.once && bricks.length) {
@@ -7252,13 +7260,13 @@ init().then(g => {
     }
     bl.x += bl.vx * h;
     bl.y += bl.vy * h;
-    if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); inst('wood', 79, 0.55); }
-    if (bl.x + BS > W) { bl.x = W - BS; bl.vx = -Math.abs(bl.vx); inst('wood', 79, 0.55); }
-    if (bl.y < 0) { bl.y = 0; bl.vy = Math.abs(bl.vy); inst('wood', 79, 0.55); }
+    if (bl.x < 0) { bl.x = 0; bl.vx = Math.abs(bl.vx); jitter(bl, 0.035); inst('wood', 79, 0.55); }
+    if (bl.x + BS > W) { bl.x = W - BS; bl.vx = -Math.abs(bl.vx); jitter(bl, 0.035); inst('wood', 79, 0.55); }
+    if (bl.y < 0) { bl.y = 0; bl.vy = Math.abs(bl.vy); jitter(bl, 0.035); inst('wood', 79, 0.55); }
     if (bl.vy > 0 && bl.x + BS > paddle.x && bl.x < paddle.x + paddle.w &&
         bl.y + BS > paddle.y && bl.y + BS < paddle.y + paddle.h + 10) {
       const t = Math.max(-1, Math.min(1, (bl.x + BS / 2 - (paddle.x + paddle.w / 2)) / (paddle.w / 2)));
-      const a = t * 1.05; // 最大約 60°
+      const a = Math.max(-1.1, Math.min(1.1, t * 1.05 + (Math.random() - 0.5) * 0.18)); // 最大約 60°,再加 ±5° 亂數
       bl.vx = curSpd() * Math.sin(a);
       bl.vy = -curSpd() * Math.cos(a);
       bl.y = paddle.y - BS;
@@ -7312,6 +7320,7 @@ init().then(g => {
           // 反彈並把球推出磚塊,避免連續重複碰撞同一塊
           if (ox < oy) { const l = bl.x + BS / 2 < b.x + b.w / 2; bl.vx = l ? -Math.abs(bl.vx) : Math.abs(bl.vx); bl.x += l ? -ox : ox; }
           else { const up = bl.y + BS / 2 < b.y + b.h / 2; bl.vy = up ? -Math.abs(bl.vy) : Math.abs(bl.vy); bl.y += up ? -oy : oy; }
+          if (!bl.once) jitter(bl, 0.05);   // 磚塊反彈 ±3°
           hitBrick(b, i); anyHit = true;
           break;
         }
