@@ -4,6 +4,8 @@
 
 #  https://qwen-phone.jesse-chang1974.workers.dev/
 
+#  https://qwen-phone.jesse-chang1974.workers.dev/rm0444/
+
 單一 HTML 檔(`breakout.html`),使用 **WebGPU** 繪圖,不依賴任何外部函式庫。需要支援 WebGPU 的瀏覽器(最新版 Chrome / Edge / Safari)。
 
 ---
